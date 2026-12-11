@@ -6,9 +6,10 @@ import type {
   Accent, Activity, ActivityKind, ActivitySession, Credentials, Lesson, News, Person,
   PersonKind, Preferences, Registration, School, User,
 } from './model'
+import { isSupabase, supabaseApi } from './supabaseApi'
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim().replace(/\/+$/, '') ?? ''
-export const isDemo = !apiBase
+export const isDemo = !apiBase && !isSupabase
 
 class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -41,7 +42,7 @@ function query(params: Record<string, string>): string {
   return '?' + new URLSearchParams(params).toString()
 }
 
-export const api = {
+const restApi = {
   async school(signal?: AbortSignal): Promise<School> {
     return isDemo ? demoSchool() : request('/school', { signal })
   },
@@ -104,8 +105,12 @@ export const api = {
   },
 }
 
+// With VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY set, the pages read from Supabase.
+export const api: typeof restApi = isSupabase ? supabaseApi : restApi
+
 export function errorText(error: unknown): string {
-  if (error instanceof ApiError || (isDemo && error instanceof Error && !/^[\x00-\x7f]+$/.test(error.message))) {
+  if (error instanceof ApiError ||
+      ((isDemo || isSupabase) && error instanceof Error && !/^[\x00-\x7f]+$/.test(error.message))) {
     return error.message
   }
   if (error instanceof Error && error.message === 'Имейлът или паролата са неправилни.') return error.message
