@@ -1,0 +1,25 @@
+
+
+Таблица Users - Колоните са userID, personID. 
+Таблица Roles - roleID, name(student, teacher, admin, lector, teacherAdmin, headAdmin)
+Таблица Persons - personID, schoolID, FirstName, MiddleName, LastName, gender
+PersonRoles - id, personID, RoleID
+subject - subjectID, subjectName, extracurricular(True, False), photoURL
+class - classID, graduationYear, letter, teacherID, schoolID
+Period - periodID, groupID, dayOfTheWeek, periodNumber, roomID
+rooms - roomID, name, schoolID
+groups - groupID, subjectID, teacherID 
+StudentGroups - id, studentID, groupID
+Events - EventID, organisor(personID), startTime, duration, roomID, photoURL
+News - NewID, authorID(personID), title,  content, photoURL, time
+PersonInterest - id, personID, interestID
+Interests - interestId, name
+School - SchoolID, name
+Substitutions - id, periodID, teacherID(personID), date,  
+StudentClasses - id, studentID(personID), classID
+RLS e включено
+
+
+
+ 
+
