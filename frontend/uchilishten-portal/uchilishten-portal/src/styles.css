@@ -1294,6 +1294,21 @@ body:has(.portal-modal[open]) { overflow: hidden; }
 .panel > .error-state { margin: 10px 14px; }
 .error-state .text-link { color: var(--danger); text-decoration: underline; }
 
+.notice-state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0;
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.45;
+}
+.notice-state svg { flex: none; color: var(--accent-ink); }
+
 .field-error { color: var(--danger); font-size: 11px; font-weight: 750; line-height: 1.4; }
 .boot-screen { display: grid; min-height: 65vh; place-content: center; justify-items: center; padding: 18px; }
 
