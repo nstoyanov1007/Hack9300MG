@@ -294,6 +294,9 @@ export function demoSignInAs(role: Role): User {
 }
 
 async function passwordVerifier(password: string, salt: Uint8Array<ArrayBuffer>): Promise<string> {
+  if (!globalThis.crypto?.subtle) {
+    throw new Error('Входът и регистрацията в демо режим изискват HTTPS или localhost. Ако тестваш на същия компютър, отвори адреса Local от терминала на Vite.')
+  }
   const encoder = new TextEncoder()
   const material = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits'])
   const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', iterations: 210_000, salt }, material, 256)
