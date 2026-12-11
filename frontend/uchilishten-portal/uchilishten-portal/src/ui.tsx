@@ -1,0 +1,206 @@
+import {
+  ArrowRight, ArrowUpRight, BookOpen, CalendarDays, ChevronDown, CircleAlert, Clock3,
+  Cpu, FlaskConical, GraduationCap, HeartHandshake, Languages, LoaderCircle, MapPin, Music2,
+  Palette, Search, Tag, Trophy, X, type LucideIcon,
+} from 'lucide-react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { errorText } from './api'
+import { formatDay, formatNewsDate, type Activity, type Content, type Interest, type Lesson } from './model'
+import { usePortal } from './state'
+
+const interestIcons: Record<string, LucideIcon> = {
+  tech: Cpu, science: FlaskConical, art: Palette, sport: Trophy,
+  languages: Languages, music: Music2, books: BookOpen, community: HeartHandshake,
+}
+
+export function usefulTone(id: string) {
+  return ['tech', 'science', 'art', 'sport', 'languages', 'music', 'books', 'community'].includes(id) ? id : 'default'
+}
+
+export function InterestIcon({ id, size = 17 }: { id: string; size?: number }) {
+  const Icon = interestIcons[id] ?? Tag
+  return <Icon size={size} aria-hidden="true" />
+}
+
+export function InterestChip({ interest }: { interest: Interest }) {
+  return <span className={`interest-chip tone-${usefulTone(interest.id)}`}>
+    <InterestIcon id={interest.id} size={14} /> {interest.label}
+  </span>
+}
+
+export function IconTile({ icon: Icon, className = '' }: { icon: LucideIcon; className?: string }) {
+  return <span className={`icon-tile ${className}`} aria-hidden="true"><Icon size={19} /></span>
+}
+
+export function PageHeading({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
+  return <div className="page-heading">
+    <div><h1>{title}</h1>{description && <p>{description}</p>}</div>
+    {actions}
+  </div>
+}
+
+export function SectionTitle({ title, icon, actions, id }: {
+  title: string; icon: LucideIcon; actions?: ReactNode; id?: string
+}) {
+  return <div className="section-title">
+    <div className="section-title-text"><IconTile icon={icon} /><h2 id={id}>{title}</h2></div>
+    {actions}
+  </div>
+}
+
+export function TextLink({ to, children }: { to: string; children: ReactNode }) {
+  return <Link className="text-link" to={to}>{children}<ArrowRight size={16} aria-hidden="true" /></Link>
+}
+
+export function StateMessage({ title, description, icon: Icon = Search, action }: {
+  title: string; description?: string; icon?: LucideIcon; action?: ReactNode
+}) {
+  return <div className="state-message">
+    <IconTile icon={Icon} />
+    <div><strong>{title}</strong>{description && <p>{description}</p>}</div>
+    {action}
+  </div>
+}
+
+export function Loading({ label = 'Зареждане…' }: { label?: string }) {
+  return <div className="loading" role="status"><LoaderCircle size={18} aria-hidden="true" />{label}</div>
+}
+
+export function ErrorState({ message, retry }: { message: string; retry?: () => void }) {
+  return <div className="error-state" role="alert">
+    <CircleAlert size={18} aria-hidden="true" /><span>{message}</span>
+    {retry && <button className="text-link" onClick={retry}>Опитай отново</button>}
+  </div>
+}
+
+export function ClassPicker({ minimal = false }: { minimal?: boolean }) {
+  const { school, user, updatePreferences } = usePortal()
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+
+  async function changeClass(classId: string) {
+    setPending(true)
+    setError('')
+    try {
+      await updatePreferences({ classId })
+    } catch (reason) {
+      setError(errorText(reason))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return <div className={`class-picker ${minimal ? 'class-picker-minimal' : ''}`}>
+    <label className="select-shell">
+      <GraduationCap size={19} aria-hidden="true" />
+      <select value={user?.classId ?? ''} disabled={pending} aria-label="Моят клас"
+        onChange={(event) => void changeClass(event.target.value)}>
+        <option value="" disabled>Избери клас</option>
+        {school?.classes.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
+      </select>
+      <ChevronDown size={16} aria-hidden="true" />
+    </label>
+    {error && <span className="field-error" role="alert">{error}</span>}
+  </div>
+}
+
+export function ScheduleTable({ lessons, people = false, teacher = false, empty = 'Няма учебни часове за този ден.' }: {
+  lessons: Lesson[]; people?: boolean; teacher?: boolean; empty?: string
+}) {
+  if (!lessons.length) return <StateMessage title={empty} icon={CalendarDays} />
+  return <div className="schedule-table-wrap">
+    <table className="schedule-table">
+      <thead><tr><th scope="col">Час</th><th scope="col">Предмет</th><th scope="col">Време</th><th scope="col">Стая</th></tr></thead>
+      <tbody>{lessons.map((lesson) => <tr key={lesson.id}>
+        <td><span className="period">{lesson.period}</span></td>
+        <td><strong>{lesson.subject}</strong>
+          {(teacher ? lesson.classLabel : lesson.teacherName) && <small>{teacher ? lesson.classLabel : lesson.teacherName}</small>}
+          {people && !teacher && lesson.classLabel && <small className="table-class">{lesson.classLabel}</small>}
+        </td>
+        <td className="lesson-time"><span>{lesson.startsAt}</span><span className="time-dash">–</span><span>{lesson.endsAt}</span></td>
+        <td><span className="lesson-room"><MapPin size={14} aria-hidden="true" />{lesson.room}</span></td>
+      </tr>)}</tbody>
+    </table>
+  </div>
+}
+
+export function DateTile({ date }: { date: string }) {
+  return <time className="date-tile" dateTime={date}>
+    <strong>{formatDay(date, { day: 'numeric' })}</strong>
+    <small>{formatDay(date, { month: 'long' }).slice(0, 3)}</small>
+  </time>
+}
+
+export function activityDate(entry: Activity): string {
+  return entry.date
+    ? formatDay(entry.date, { day: 'numeric', month: 'short' })
+    : entry.recurrence ?? ''
+}
+
+export function ContentCard({ entry, onOpen }: { entry: Content; onOpen: () => void }) {
+  const { school } = usePortal()
+  const interest = school?.interests.find((topic) => topic.id === entry.interestIds[0])
+  const tone = usefulTone(entry.interestIds[0] ?? '')
+  const date = 'publishedAt' in entry ? formatNewsDate(entry.publishedAt) : activityDate(entry)
+  return <article className="entry-card">
+    <div className={`entry-media tone-${tone}`}>
+      {entry.image ? <img src={entry.image} alt={entry.imageAlt ?? ''} loading="lazy" decoding="async" />
+        : <div className="entry-graphic" aria-hidden="true"><InterestIcon id={tone} size={62} /></div>}
+      {interest && <span className="entry-topic"><InterestIcon id={interest.id} size={13} />{interest.label}</span>}
+    </div>
+    <div className="entry-body">
+      <p className="entry-date"><CalendarDays size={14} aria-hidden="true" />{date}
+        {'time' in entry && <><span className="middle-dot">·</span>{entry.time}</>}
+      </p>
+      <h3><button className="entry-open" onClick={onOpen}>{entry.title}<ArrowUpRight size={18} aria-hidden="true" /></button></h3>
+      <p className="entry-summary">{entry.summary}</p>
+      {'location' in entry && <p className="entry-location"><MapPin size={15} aria-hidden="true" />{entry.location}</p>}
+    </div>
+  </article>
+}
+
+export function Modal({ title, subheading, onClose, children }: {
+  title: string; subheading?: string; onClose: () => void; children: ReactNode
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
+  const descriptionId = useId()
+
+  useEffect(() => {
+    const dialog = ref.current
+    dialog?.showModal()
+    return () => dialog?.close()
+  }, [])
+
+  return <dialog className="portal-modal" ref={ref} aria-labelledby={titleId}
+    aria-describedby={subheading ? descriptionId : undefined}
+    onCancel={(event) => { event.preventDefault(); onClose() }}
+    onClick={(event) => { if (event.target === event.currentTarget) onClose() }}>
+    <div className="modal-inner">
+      <header className="modal-header">
+        <div><h2 id={titleId}>{title}</h2>{subheading && <p id={descriptionId}>{subheading}</p>}</div>
+        <button className="icon-button" aria-label="Затвори" autoFocus onClick={onClose}><X size={21} /></button>
+      </header>
+      {children}
+    </div>
+  </dialog>
+}
+
+export function ContentDetails({ entry, onClose }: { entry: Content; onClose: () => void }) {
+  const { school } = usePortal()
+  const subtitle = 'publishedAt' in entry
+    ? formatNewsDate(entry.publishedAt)
+    : [activityDate(entry), entry.time].filter(Boolean).join(' · ')
+  return <Modal title={entry.title} subheading={subtitle} onClose={onClose}>
+    {entry.image && <img className="detail-image" src={entry.image} alt={entry.imageAlt ?? ''} />}
+    <p className="detail-copy">{entry.description}</p>
+    {'location' in entry && <dl className="activity-details">
+      <div><dt><Clock3 size={16} />Кога</dt><dd>{subtitle}</dd></div>
+      <div><dt><MapPin size={16} />Място</dt><dd>{entry.location}</dd></div>
+      <div><dt><GraduationCap size={16} />Организатор</dt><dd>{entry.contact}</dd></div>
+    </dl>}
+    <div className="chip-row">{school?.interests.filter((interest) => entry.interestIds.includes(interest.id))
+      .map((interest) => <InterestChip key={interest.id} interest={interest} />)}</div>
+  </Modal>
+}

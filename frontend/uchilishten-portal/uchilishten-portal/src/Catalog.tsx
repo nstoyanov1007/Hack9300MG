@@ -1,0 +1,138 @@
+import { CalendarDays, ChevronDown, Filter, Newspaper, Search } from 'lucide-react'
+import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { api } from './api'
+import {
+  containsTerms, formatNewsDate, matchesInterests, newestFirst, searchTerms, type ActivityKind, type Content, type News,
+} from './model'
+import { usePortal, useResource } from './state'
+import { ContentCard, ContentDetails, ErrorState, InterestIcon, Loading, PageHeading, StateMessage, TextLink, usefulTone } from './ui'
+
+export function Catalog({ kind }: { kind: ActivityKind }) {
+  const { school, user } = usePortal()
+  const [params] = useSearchParams()
+  const [detail, setDetail] = useState<Content>()
+  const [query, setQuery] = useState(() => params.get('q') ?? '')
+  const [subject, setSubject] = useState('')
+  const [personal, setPersonal] = useState(false)
+  const result = useResource(kind, (signal) => api.activities(kind, signal))
+  const terms = searchTerms(query)
+  const interestIds = user?.interestIds ?? []
+
+  const items = (result.value ?? []).filter((entry) => {
+    const subjects = school?.subjects.filter((item) => entry.subjectIds.includes(item.id)).map((item) => item.label) ?? []
+    const interests = school?.interests.filter((item) => entry.interestIds.includes(item.id)).map((item) => item.label) ?? []
+    return (!subject || entry.subjectIds.includes(subject)) &&
+      (!personal || matchesInterests(entry, interestIds)) &&
+      containsTerms([entry.title, entry.summary, ...subjects, ...interests].join(' '), terms)
+  }).sort((a, b) => kind === 'event'
+    ? `${a.date ?? ''}${a.time}`.localeCompare(`${b.date ?? ''}${b.time}`)
+    : a.title.localeCompare(b.title, 'bg'))
+
+  function clearFilters() {
+    setQuery('')
+    setSubject('')
+    setPersonal(false)
+  }
+
+  return <>
+    <PageHeading title={kind === 'event' ? 'Разглеждане на събития' : 'Извънкласни дейности'}
+      description={kind === 'event'
+        ? 'Намери предстоящи работилници, изложби и състезания.'
+        : 'Намери клуб или занимание по предметите и темите, които харесваш.'} />
+    <div className="panel filter-bar">
+      <label className="search-field">
+        <Search size={19} aria-hidden="true" />
+        <input type="search" aria-label="Търсене по дума или предмет" value={query} maxLength={120}
+          placeholder={kind === 'event' ? 'Търси събитие или предмет…' : 'Търси дейност или предмет…'}
+          onChange={(event) => setQuery(event.target.value)} />
+      </label>
+      <label className="select-shell">
+        <Filter size={17} aria-hidden="true" />
+        <select aria-label="Филтър по предмет" value={subject}
+          onChange={(event) => setSubject(event.target.value)}>
+          <option value="">Всички предмети</option>
+          {school?.subjects.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}
+        </select>
+        <ChevronDown size={16} aria-hidden="true" />
+      </label>
+      <button type="button" className="switch-button" role="switch" aria-checked={personal}
+        onClick={() => setPersonal(!personal)}>
+        <span className="switch-track" aria-hidden="true"><span /></span> Само моите интереси
+      </button>
+    </div>
+
+    {result.loading && <Loading />}
+    {result.error && <ErrorState message={result.error} retry={result.retry} />}
+    {result.value && <>
+      <div className="result-bar">
+        <span aria-live="polite">{items.length === 1 ? '1 резултат' : `${items.length} резултата`}</span>
+        {(query || subject || personal) && <button className="text-link" onClick={clearFilters}>Изчисти филтрите</button>}
+      </div>
+      {items.length ? <div className="entry-grid">
+        {items.map((entry) => <ContentCard key={entry.id} entry={entry} onOpen={() => setDetail(entry)} />)}
+      </div> : <div className="panel">
+        {personal && !interestIds.length
+          ? <StateMessage title="Първо избери интересите си" description="След това ще виждаш предложения по тези теми."
+            icon={CalendarDays} action={<TextLink to="/interesi">Избери интереси</TextLink>} />
+          : <StateMessage title="Няма съвпадения" description="Промени търсенето или избери друг предмет." />}
+      </div>}
+    </>}
+    {detail && <ContentDetails entry={detail} onClose={() => setDetail(undefined)} />}
+  </>
+}
+
+function NewsRow({ entry, topic, featured, onOpen }: {
+  entry: News; topic?: string; featured: boolean; onOpen: () => void
+}) {
+  const tone = usefulTone(entry.interestIds[0] ?? '')
+  const date = formatNewsDate(entry.publishedAt)
+  return <article className={`news-row tone-${tone}${featured ? ' news-row-featured' : ''}`}>
+    <time className="news-row-date" dateTime={entry.publishedAt} aria-label={date} title={date}>
+      <strong>{formatNewsDate(entry.publishedAt, { day: 'numeric' })}</strong>
+      <small>{formatNewsDate(entry.publishedAt, { month: 'long' }).slice(0, 3)}</small>
+    </time>
+    <div className="news-row-copy">
+      {topic && <p className="news-row-topic"><span aria-hidden="true" />{topic}</p>}
+      <h2><button className="news-row-open" type="button" onClick={onOpen}>{entry.title}</button></h2>
+      <p className="news-row-summary">{entry.summary}</p>
+    </div>
+    <div className="news-row-media">
+      {entry.image
+        ? <img src={entry.image} alt={entry.imageAlt ?? ''} loading={featured ? 'eager' : 'lazy'} decoding="async" />
+        : <InterestIcon id={tone} size={36} />}
+    </div>
+  </article>
+}
+
+export function NewsPage() {
+  const { school, user } = usePortal()
+  const [personal, setPersonal] = useState(false)
+  const [detail, setDetail] = useState<Content>()
+  const news = useResource('news', api.news)
+  const interestIds = user?.interestIds ?? []
+  const sorted = newestFirst(news.value ?? []).filter((entry) => !personal || matchesInterests(entry, interestIds))
+
+  return <>
+    <PageHeading title="Новини" description="Виж последните новини и съобщения от училище." />
+    <div className="news-controls">
+      <div className="segmented" aria-label="Филтър за новини">
+        <button aria-pressed={!personal} onClick={() => setPersonal(false)}>Всички</button>
+        <button aria-pressed={personal} onClick={() => setPersonal(true)}>По моите интереси</button>
+      </div>
+      <span className="sort-label"><CalendarDays size={16} aria-hidden="true" />Най-нови първо</span>
+    </div>
+    {news.loading && <Loading label="Зареждане на новините…" />}
+    {news.error && <ErrorState message={news.error} retry={news.retry} />}
+    {news.value && (sorted.length ? <ol className="news-feed">
+      {sorted.map((entry, index) => <li key={entry.id}><NewsRow entry={entry}
+        topic={school?.interests.find((topic) => topic.id === entry.interestIds[0])?.label}
+        featured={index === 0} onOpen={() => setDetail(entry)} /></li>)}
+    </ol> : <div className="panel">
+      <StateMessage icon={Newspaper}
+        title={personal && !interestIds.length ? 'Първо избери интересите си' : 'Няма новини за показване.'}
+        action={personal && !interestIds.length ? <TextLink to="/interesi">Избери интереси</TextLink> : undefined} />
+    </div>)}
+    {detail && <ContentDetails entry={detail} onClose={() => setDetail(undefined)} />}
+  </>
+}
