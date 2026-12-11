@@ -409,7 +409,24 @@ kbd {
   line-height: 1.4;
 }
 
+.account-menu { position: relative; }
+.account-menu[open] .header-account > svg { transform: rotate(180deg); }
+.header-account::-webkit-details-marker { display: none; }
+.account-links {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  width: 200px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 14%);
+}
+
 .header-account {
+  cursor: pointer;
+  list-style: none;
   gap: 8px;
   min-height: 37px;
   padding-left: 12px;

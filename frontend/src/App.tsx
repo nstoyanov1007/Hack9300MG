@@ -1,5 +1,5 @@
 import {
-  BookOpen, CalendarDays, CalendarRange, ChevronRight, GraduationCap, House, Menu, Moon,
+  BookOpen, CalendarDays, CalendarRange, ChevronDown, ChevronRight, GraduationCap, House, Menu, Moon,
   Newspaper, Search, Settings, Shapes, Sparkles, Sun, UserRound, Users, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -26,7 +26,7 @@ const schoolLinks = [
 
 const profileLinks = [
   { to: '/interesi', label: 'Интереси', icon: Sparkles },
-  { to: '/za-men', label: 'За мен', icon: UserRound },
+  { to: '/za-men', label: 'Моят профил', icon: UserRound },
 ]
 const adminLink = { to: '/administracia', label: 'Администрация', icon: Settings }
 
@@ -47,7 +47,20 @@ function PortalShell() {
   const menuButton = useRef<HTMLButtonElement>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
   const title = [...schoolLinks, ...profileLinks, adminLink].find((item) => item.to === pathname)?.label ?? 'Страница'
-  const personal = canManageAppearance(user?.role) ? [...profileLinks, adminLink] : profileLinks
+  const account = useRef<HTMLDetailsElement>(null)
+
+  useEffect(() => {
+    function dismiss(event: Event) {
+      const menu = account.current
+      if (menu?.open && !menu.contains(event.target as Node)) menu.open = false
+    }
+    document.addEventListener('pointerdown', dismiss)
+    document.addEventListener('focusin', dismiss)
+    return () => {
+      document.removeEventListener('pointerdown', dismiss)
+      document.removeEventListener('focusin', dismiss)
+    }
+  }, [])
 
   useEffect(() => {
     document.title = `${title} · Училищен портал`
@@ -101,12 +114,9 @@ function PortalShell() {
             <Icon size={19} aria-hidden="true" /><span>{label}</span>
           </NavLink>)}
         </div>
-        <div className="nav-group">
-          <p>Моят профил</p>
-          {personal.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to}>
-            <Icon size={19} aria-hidden="true" /><span>{label}</span>
-          </NavLink>)}
-        </div>
+        {canManageAppearance(user?.role) && <div className="nav-group">
+          <NavLink to={adminLink.to}><Settings size={19} aria-hidden="true" /><span>{adminLink.label}</span></NavLink>
+        </div>}
       </nav>
       <div className="sidebar-footer">
         <div className="school-year"><span className="year-icon"><GraduationCap size={19} /></span>
@@ -139,9 +149,23 @@ function PortalShell() {
             aria-label={mode === 'dark' ? 'Включи светъл режим' : 'Включи тъмен режим'} onClick={() => setMode(mode === 'dark' ? 'light' : 'dark')}>
             {mode === 'dark' ? <Sun size={20} /> : <Moon size={19} />}
           </button>
-          {user && <Link className="header-account" to="/za-men" aria-label={`${initials(user.name)} ${user.name} · За мен`}>
-            <span className="avatar" aria-hidden="true">{initials(user.name)}</span>{' '}<strong>{user.name}</strong>
-          </Link>}
+          {user && <details key={pathname} ref={account} className="account-menu" onKeyDown={event => {
+            if (event.key === 'Escape' && event.currentTarget.open) {
+              event.currentTarget.open = false
+              event.currentTarget.querySelector('summary')?.focus()
+            }
+          }}>
+            <summary className="header-account" aria-label={`Меню на ${user.name}`}>
+              <span className="avatar" aria-hidden="true">{initials(user.name)}</span>
+              <strong>{user.name}</strong><ChevronDown size={16} aria-hidden="true" />
+            </summary>
+            <nav className="nav-group account-links" aria-label="Лични страници"
+              onClick={() => { if (account.current) account.current.open = false }}>
+              {profileLinks.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to}>
+                <Icon size={19} aria-hidden="true" /><span>{label}</span>
+              </NavLink>)}
+            </nav>
+          </details>}
         </div>
       </header>
       <main className="workspace-content" id="main-content" tabIndex={-1}><Outlet /></main>
