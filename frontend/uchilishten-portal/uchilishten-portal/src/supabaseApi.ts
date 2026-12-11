@@ -1,4 +1,4 @@
-// Чете и записва данните на портала директно в Supabase.
+ // Чете и записва данните на портала директно в Supabase.
 // Функциите връщат същите типове като демо данните (model.ts),
 // така че страниците работят без промени.
 // Таблиците са описани в database_prompt.txt / supabase/migrations.
@@ -15,6 +15,10 @@ const publishableKey = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string 
 
 export const isSupabase = Boolean(url && publishableKey)
 const client = isSupabase ? createClient(url, publishableKey) : null
+
+// Не е грешка: действието е успешно, но потребителят трябва да направи още една стъпка.
+// Страниците го показват като съобщение, а не като червена грешка.
+export class NoticeError extends Error {}
 
 function db() {
   if (!client) throw new Error('Supabase is not configured')
@@ -361,7 +365,7 @@ export const supabaseApi = {
     })
     if (error) throw authError(error)
     if (!data.session || !data.user) {
-      throw new Error('Профилът е създаден. Потвърди имейла си от писмото, което ти изпратихме, и после влез.')
+      throw new NoticeError('Профилът е създаден. Потвърди имейла си от писмото, което ти изпратихме, и после влез.')
     }
     return profileOrSignOut(data.user)
   },

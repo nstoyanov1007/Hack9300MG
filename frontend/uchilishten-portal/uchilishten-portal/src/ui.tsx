@@ -1,6 +1,6 @@
 import {
   ArrowRight, ArrowUpRight, BookOpen, CalendarDays, ChevronDown, CircleAlert, Clock3,
-  Cpu, FlaskConical, GraduationCap, HeartHandshake, Languages, LoaderCircle, MapPin, Music2,
+  Cpu, FlaskConical, GraduationCap, HeartHandshake, Languages, LoaderCircle, MailCheck, MapPin, Music2,
   Palette, Search, Tag, Trophy, X, type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
@@ -71,6 +71,12 @@ export function ErrorState({ message, retry }: { message: string; retry?: () => 
   return <div className="error-state" role="alert">
     <CircleAlert size={18} aria-hidden="true" /><span>{message}</span>
     {retry && <button className="text-link" onClick={retry}>Опитай отново</button>}
+  </div>
+}
+
+export function NoticeState({ message }: { message: string }) {
+  return <div className="notice-state" role="status">
+    <MailCheck size={18} aria-hidden="true" /><span>{message}</span>
   </div>
 }
 

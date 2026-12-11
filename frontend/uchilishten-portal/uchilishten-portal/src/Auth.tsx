@@ -5,7 +5,8 @@ import { api, errorText, isDemo } from './api'
 import { demoSignInAs } from './demo'
 import { hasTeachingSchedule, roleLabels, type Registration, type Role } from './model'
 import { usePortal } from './state'
-import { ErrorState } from './ui'
+import { NoticeError } from './supabaseApi'
+import { ErrorState, NoticeState } from './ui'
 import { passwordRequirements, validateLogin, validateRegistration, type AuthErrors } from './validation'
 
 const demoRoles = [
@@ -20,6 +21,7 @@ export function Auth({ signup = false }: { signup?: boolean }) {
   const navigate = useNavigate()
   const [errors, setErrors] = useState<AuthErrors>({})
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [pending, setPending] = useState(false)
   const [showPasswords, setShowPasswords] = useState(false)
 
@@ -39,6 +41,7 @@ export function Auth({ signup = false }: { signup?: boolean }) {
       : validateLogin(fields)
     setErrors(violations)
     setError('')
+    setNotice('')
     const firstInvalid = Object.keys(violations)[0]
     if (firstInvalid) {
       requestAnimationFrame(() => {
@@ -54,7 +57,8 @@ export function Auth({ signup = false }: { signup?: boolean }) {
       setUser(session)
       navigate(signup ? '/interesi' : '/', { replace: true })
     } catch (reason) {
-      setError(errorText(reason))
+      if (reason instanceof NoticeError) setNotice(reason.message)
+      else setError(errorText(reason))
       setPending(false)
     }
   }
@@ -139,6 +143,7 @@ export function Auth({ signup = false }: { signup?: boolean }) {
             </div>
           </>}
           {error && <ErrorState message={error} />}
+          {notice && <NoticeState message={notice} />}
           <button type="submit" className="button button-primary auth-submit" disabled={pending}>
             {pending ? 'Зареждане…' : signup ? 'Регистрирай се' : 'Влез'} <ArrowRight size={18} />
           </button>
