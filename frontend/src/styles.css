@@ -287,6 +287,13 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 
 .nav-group > a:hover, .account-logout:hover { background: var(--tint); color: var(--text); }
 
+.logout-button, .button-outline.logout-button { color: var(--danger); }
+.button-outline.logout-button { border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); }
+.account-logout.logout-button:hover:not(:disabled), .button-outline.logout-button:hover:not(:disabled) {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
 .nav-group > a.active {
   background: var(--tint-strong);
   border-color: color-mix(in srgb, var(--accent) 18%, transparent);
@@ -1167,7 +1174,7 @@ kbd {
   letter-spacing: .05em;
   text-transform: uppercase;
 }
-.news-row-topic span { width: 7px; height: 7px; flex-shrink: 0; border-radius: 50%; background: var(--tone); }
+.news-row-topic svg { flex-shrink: 0; }
 .news-row-copy h2 { font-size: 16px; line-height: 1.3; }
 .news-row-featured h2 { font-size: clamp(18px, 2vw, 23px); }
 .news-row-open {
@@ -1267,6 +1274,7 @@ body:has(.portal-modal[open]) { overflow: hidden; }
 .publish-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--wash); font-weight: 700; cursor: pointer; }
 .publish-chip:has(input:checked) { border-color: var(--focus); background: var(--tint); }
 .publish-chip input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent-ink); }
+.publish-chip-icon { display: inline-grid; place-items: center; color: var(--tone); }
 .publish-slot { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .publish-slot select:first-child { flex: 0 0 40%; }
 .publish-add-slot { justify-self: start; display: inline-flex; align-items: center; gap: 5px; }

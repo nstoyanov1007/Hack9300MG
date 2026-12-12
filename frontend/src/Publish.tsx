@@ -6,7 +6,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { api, errorText } from './api'
 import { bells, weekdayLabels, type ActivityKind, type Photo } from './model'
 import { usePortal, useResource } from './state'
-import { ErrorState, Modal } from './ui'
+import { ErrorState, InterestIcon, interestLook, Modal } from './ui'
 
 type Errors = Record<string, string>
 
@@ -131,7 +131,9 @@ function EventForm({ onDone }: { onDone: () => void }) {
       <legend>Интереси</legend>
       <div>{school?.interests.map((interest) => <label key={interest.id} className="publish-chip">
         <input type="checkbox" checked={interestIds.includes(interest.id)}
-          onChange={() => setInterestIds(toggle(interestIds, interest.id))} />{interest.label}
+          onChange={() => setInterestIds(toggle(interestIds, interest.id))} />
+        <span className={`publish-chip-icon tone-${interestLook(interest).tone}`}><InterestIcon interest={interest} size={14} /></span>
+        {interest.label}
       </label>)}</div>
     </fieldset>
     <fieldset className="publish-field publish-chips">

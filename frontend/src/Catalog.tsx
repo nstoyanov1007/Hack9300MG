@@ -4,11 +4,11 @@ import { useSearchParams } from 'react-router-dom'
 import { api } from './api'
 import {
   canPublish, containsTerms, formatNewsDate, matchesInterests, newestFirst, searchTerms,
-  type ActivityKind, type Content, type News,
+  type ActivityKind, type Content, type Interest, type News,
 } from './model'
 import { PublishDialog } from './Publish'
 import { usePortal, useResource } from './state'
-import { ContentCard, ContentDetails, ErrorState, InterestIcon, Loading, PageHeading, StateMessage, TextLink, usefulTone } from './ui'
+import { ContentCard, ContentDetails, ErrorState, InterestIcon, interestLook, Loading, PageHeading, StateMessage, TextLink } from './ui'
 
 export function Catalog({ kind }: { kind: ActivityKind }) {
   const { school, user } = usePortal()
@@ -94,9 +94,9 @@ export function Catalog({ kind }: { kind: ActivityKind }) {
 }
 
 function NewsRow({ entry, topic, featured, onOpen }: {
-  entry: News; topic?: string; featured: boolean; onOpen: () => void
+  entry: News; topic?: Interest; featured: boolean; onOpen: () => void
 }) {
-  const tone = usefulTone(entry.interestIds[0] ?? '')
+  const { tone } = interestLook(topic)
   const date = formatNewsDate(entry.publishedAt)
   return <article className={`news-row tone-${tone}${featured ? ' news-row-featured' : ''}`}>
     <time className="news-row-date" dateTime={entry.publishedAt} aria-label={date} title={date}>
@@ -104,14 +104,14 @@ function NewsRow({ entry, topic, featured, onOpen }: {
       <small>{formatNewsDate(entry.publishedAt, { month: 'long' }).slice(0, 3)}</small>
     </time>
     <div className="news-row-copy">
-      {topic && <p className="news-row-topic"><span aria-hidden="true" />{topic}</p>}
+      {topic && <p className="news-row-topic"><InterestIcon interest={topic} size={13} />{topic.label}</p>}
       <h2><button className="news-row-open" type="button" onClick={onOpen}>{entry.title}</button></h2>
       <p className="news-row-summary">{entry.summary}</p>
     </div>
     <div className="news-row-media">
       {entry.image
         ? <img src={entry.image} alt={entry.imageAlt ?? ''} loading={featured ? 'eager' : 'lazy'} decoding="async" />
-        : <InterestIcon id={tone} size={36} />}
+        : <InterestIcon interest={topic} size={36} />}
     </div>
   </article>
 }
@@ -120,7 +120,7 @@ export function NewsFeed({ entries, onOpen }: { entries: News[]; onOpen: (entry:
   const { school } = usePortal()
   return <ol className="news-feed">
     {entries.map((entry, index) => <li key={entry.id}><NewsRow entry={entry}
-      topic={school?.interests.find((topic) => topic.id === entry.interestIds[0])?.label}
+      topic={school?.interests.find((topic) => topic.id === entry.interestIds[0])}
       featured={index === 0} onOpen={() => onOpen(entry)} /></li>)}
   </ol>
 }

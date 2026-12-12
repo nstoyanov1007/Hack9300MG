@@ -25,8 +25,8 @@ const schoolLinks = [
 ]
 
 const profileLinks = [
-  { to: '/interesi', label: 'Интереси', icon: Sparkles },
   { to: '/za-men', label: 'Моят профил', icon: UserRound },
+  { to: '/interesi', label: 'Интереси', icon: Sparkles },
 ]
 const adminLink = { to: '/administracia', label: 'Администрация', icon: Settings }
 

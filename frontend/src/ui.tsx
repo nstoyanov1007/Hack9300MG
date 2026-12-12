@@ -1,7 +1,8 @@
 import {
-  ArrowRight, ArrowUpRight, BookOpen, CalendarDays, ChevronDown, CircleAlert, Clock3,
-  Cpu, FlaskConical, GraduationCap, HeartHandshake, Languages, LoaderCircle, MailCheck, MapPin, Music2,
-  Palette, Search, Tag, Trash2, Trophy, X, type LucideIcon,
+  ArrowRight, ArrowUpRight, BookOpen, Bot, CalendarDays, Camera, ChessKnight, ChevronDown, CircleAlert, Clapperboard,
+  Clock3, Code, Cpu, Dribbble, Drama, Earth, FlaskConical, Footprints, GraduationCap, HeartHandshake, Landmark,
+  Languages, Leaf, LoaderCircle, MailCheck, MapPin, MessagesSquare, Music2, Newspaper, Palette, PenTool, Search,
+  Sigma, Tag, Telescope, Trash2, Trophy, Volleyball, X, type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
@@ -11,23 +12,59 @@ import {
 } from './model'
 import { usePortal } from './state'
 
-const interestIcons: Record<string, LucideIcon> = {
-  tech: Cpu, science: FlaskConical, art: Palette, sport: Trophy,
-  languages: Languages, music: Music2, books: BookOpen, community: HeartHandshake,
+type InterestRef = Pick<Interest, 'id' | 'label'>
+
+// Keyed by demo id and by the lowercased interest name from the database (whose ids are numeric).
+// The tone groups related interests under one colour family defined in styles.css.
+const interestLooks: Record<string, { icon: LucideIcon; tone: string }> = {
+  tech: { icon: Cpu, tone: 'tech' },
+  science: { icon: FlaskConical, tone: 'science' },
+  art: { icon: Palette, tone: 'art' },
+  sport: { icon: Trophy, tone: 'sport' },
+  languages: { icon: Languages, tone: 'languages' },
+  music: { icon: Music2, tone: 'music' },
+  books: { icon: BookOpen, tone: 'books' },
+  community: { icon: HeartHandshake, tone: 'community' },
+
+  'програмиране': { icon: Code, tone: 'tech' },
+  'роботика': { icon: Bot, tone: 'tech' },
+  'математика': { icon: Sigma, tone: 'tech' },
+  'шахмат': { icon: ChessKnight, tone: 'tech' },
+  'химия': { icon: FlaskConical, tone: 'science' },
+  'астрономия': { icon: Telescope, tone: 'science' },
+  'екология': { icon: Leaf, tone: 'science' },
+  'география': { icon: Earth, tone: 'science' },
+  'изкуство': { icon: Palette, tone: 'art' },
+  'дизайн': { icon: PenTool, tone: 'art' },
+  'фотография': { icon: Camera, tone: 'art' },
+  'кино': { icon: Clapperboard, tone: 'art' },
+  'спорт': { icon: Trophy, tone: 'sport' },
+  'баскетбол': { icon: Dribbble, tone: 'sport' },
+  'волейбол': { icon: Volleyball, tone: 'sport' },
+  'танци': { icon: Footprints, tone: 'sport' },
+  'езици': { icon: Languages, tone: 'languages' },
+  'дебати': { icon: MessagesSquare, tone: 'languages' },
+  'журналистика': { icon: Newspaper, tone: 'languages' },
+  'музика': { icon: Music2, tone: 'music' },
+  'театър': { icon: Drama, tone: 'music' },
+  'литература': { icon: BookOpen, tone: 'books' },
+  'история': { icon: Landmark, tone: 'books' },
+  'доброволчество': { icon: HeartHandshake, tone: 'community' },
 }
 
-export function usefulTone(id: string) {
-  return ['tech', 'science', 'art', 'sport', 'languages', 'music', 'books', 'community'].includes(id) ? id : 'default'
+export function interestLook(interest?: InterestRef) {
+  const look = interest && (interestLooks[interest.id] ?? interestLooks[interest.label.trim().toLowerCase()])
+  return look ?? { icon: Tag, tone: 'default' }
 }
 
-export function InterestIcon({ id, size = 17 }: { id: string; size?: number }) {
-  const Icon = interestIcons[id] ?? Tag
+export function InterestIcon({ interest, size = 17 }: { interest?: InterestRef; size?: number }) {
+  const Icon = interestLook(interest).icon
   return <Icon size={size} aria-hidden="true" />
 }
 
 export function InterestChip({ interest }: { interest: Interest }) {
-  return <span className={`interest-chip tone-${usefulTone(interest.id)}`}>
-    <InterestIcon id={interest.id} size={14} /> {interest.label}
+  return <span className={`interest-chip tone-${interestLook(interest).tone}`}>
+    <InterestIcon interest={interest} size={14} /> {interest.label}
   </span>
 }
 
@@ -153,13 +190,13 @@ export function activityDate(entry: Activity): string {
 export function ContentCard({ entry, onOpen }: { entry: Content; onOpen: () => void }) {
   const { school } = usePortal()
   const interest = school?.interests.find((topic) => topic.id === entry.interestIds[0])
-  const tone = usefulTone(entry.interestIds[0] ?? '')
+  const { tone } = interestLook(interest)
   const date = 'publishedAt' in entry ? formatNewsDate(entry.publishedAt) : activityDate(entry)
   return <article className="entry-card">
     <div className={`entry-media tone-${tone}`}>
       {entry.image ? <img src={entry.image} alt={entry.imageAlt ?? ''} loading="lazy" decoding="async" />
-        : <div className="entry-graphic" aria-hidden="true"><InterestIcon id={tone} size={62} /></div>}
-      {interest && <span className="entry-topic"><InterestIcon id={interest.id} size={13} />{interest.label}</span>}
+        : <div className="entry-graphic" aria-hidden="true"><InterestIcon interest={interest} size={62} /></div>}
+      {interest && <span className="entry-topic"><InterestIcon interest={interest} size={13} />{interest.label}</span>}
     </div>
     <div className="entry-body">
       <p className="entry-date"><CalendarDays size={14} aria-hidden="true" />{date}

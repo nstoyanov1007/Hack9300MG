@@ -5,7 +5,7 @@ import { api, errorText, isDemo } from './api'
 import { canManageAppearance, formatNewsDate, initials, palettes, roleLabels, type Accent, type RoleRequest } from './model'
 import { usePortal, useResource } from './state'
 import {
-  ClassPicker, ErrorState, InterestChip, InterestIcon, Loading, PageHeading, SectionTitle, StateMessage, TextLink, usefulTone,
+  ErrorState, InterestChip, InterestIcon, Loading, PageHeading, SectionTitle, StateMessage, TextLink, interestLook,
 } from './ui'
 
 function sameInterests(first: string[], second: string[]) {
@@ -48,7 +48,7 @@ export function Interests() {
         return <button key={interest.id} type="button" className="panel interest-option"
           aria-pressed={active} disabled={pending} onClick={() => toggle(interest.id)}>
           <span className="interest-option-top">
-            <span className={`interest-option-icon tone-${usefulTone(interest.id)}`}><InterestIcon id={interest.id} size={24} /></span>
+            <span className={`interest-option-icon tone-${interestLook(interest).tone}`}><InterestIcon interest={interest} size={24} /></span>
             <span className="choice-check" aria-hidden="true">{active && <Check size={15} strokeWidth={2.8} />}</span>
           </span>
           <strong>{interest.label}</strong><span>{interest.description}</span>
@@ -87,7 +87,7 @@ export function LogoutButton({ className }: { className: string }) {
   }
 
   return <>
-    <button type="button" className={className} disabled={pending} onClick={() => void logout()}>
+    <button type="button" className={`${className} logout-button`} disabled={pending} onClick={() => void logout()}>
       <LogOut size={17} aria-hidden="true" />Изход
     </button>
     {error && <p role="alert">{error}</p>}
@@ -115,7 +115,8 @@ export function Profile() {
           <div><dt>Имейл</dt><dd>{user.email}</dd></div>
           <div><dt>Роля</dt><dd>{roleText}</dd></div>
           <div><dt>Учебна година</dt><dd>{school.year}</dd></div>
-          {user.role === 'student' && <div><dt>Клас</dt><dd><ClassPicker minimal /></dd></div>}
+          {user.role === 'student' && <div><dt>Клас</dt>
+            <dd>{school.classes.find((item) => item.id === user.classId)?.label ?? 'Не е избран'}</dd></div>}
         </dl>
       </section>
       <div className="profile-side">
