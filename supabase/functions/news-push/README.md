@@ -7,7 +7,7 @@
 3. В Supabase → Edge Functions → Secrets добави ONESIGNAL_APP_ID със същия идентификатор, ONESIGNAL_API_KEY с частния App API Key, PORTAL_URL с HTTPS адреса на портала и NEWS_WEBHOOK_SECRET със случайна тайна от поне 32 байта. Пази тайните извън Git и Vite.
 4. В Supabase Edge Functions създай news-push с файловете index.ts и notify.ts. Изключи Verify JWT само за тази функция, защото тя проверява собствена тайна от webhook. При настроен Supabase CLI можеш да я публикуваш от корена на проекта с `supabase functions deploy news-push --no-verify-jwt --project-ref PROJECT_REF`.
 5. Изпълни [interests.sql](interests.sql) в SQL Editor. Скриптът създава таблиците за устройства и получатели и тригер върху public.news_interests. Потребители със стария абонамент трябва да включат известията отново.
-6. Изключи стария webhook върху public.news. В Database → Webhooks избери public.news_push_targets, само INSERT, HTTP POST към https://PROJECT_REF.supabase.co/functions/v1/news-push. Замени PROJECT_REF с идентификатора на проекта. Добави Content-Type със стойност application/json и x-news-secret със стойността на NEWS_WEBHOOK_SECRET. Използвай стандартното тяло на събитието и изчакване 15 секунди.
+6. В Supabase Vault запиши същата стойност като NEWS_WEBHOOK_SECRET под името news_webhook_secret. Изпълни [webhook.sql](webhook.sql) след проверка на адреса на функцията в него. Адресът е за Hack9300. При друг проект го замени със собствения адрес. Скриптът използва pg_net. Не добавяй втори webhook за същите събития.
 
 ## Проверка
 
