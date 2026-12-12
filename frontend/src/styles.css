@@ -987,6 +987,7 @@ kbd {
 .week-lesson strong { overflow-wrap: anywhere; font-weight: 850; }
 .week-lesson small { display: flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 650; }
 .week-lesson small svg { opacity: .8; }
+.lesson-detail { font-size: 10px; font-weight: 600; opacity: .75; }
 .week-activity { background: var(--tint); }
 
 .week-activity-heading, .day-activities h2 {

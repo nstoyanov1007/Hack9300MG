@@ -121,6 +121,7 @@ export function ScheduleTable({ lessons, people = false, teacher = false, empty 
       <tbody>{lessons.map((lesson) => <tr key={lesson.id}>
         <td><span className="period">{lesson.period}</span></td>
         <td><strong>{lesson.subject}</strong>
+          {lesson.detail && <small className="lesson-detail">{lesson.detail}</small>}
           {(teacher ? lesson.classLabel : lesson.teacherName) && <small>{teacher ? lesson.classLabel : lesson.teacherName}</small>}
           {people && !teacher && lesson.classLabel && <small className="table-class">{lesson.classLabel}</small>}
         </td>

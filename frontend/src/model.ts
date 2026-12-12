@@ -69,6 +69,8 @@ export interface Lesson {
   period: number
   subjectId: string
   subject: string
+  // Small line under the subject, e.g. "група 1"
+  detail?: string
   teacherName?: string
   classLabel?: string
   room: string

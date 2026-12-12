@@ -3,17 +3,24 @@ import { useState, type CSSProperties } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
 import {
-  addDays, capitalize, formatDay, hasTeachingSchedule, mondayOf, palettes, sortLessons,
-  type Accent, type ActivitySession, type Lesson,
+  addDays, capitalize, formatDay, hasTeachingSchedule, mondayOf, sortLessons,
+  type ActivitySession, type Lesson, type Mode,
 } from './model'
 import { usePortal, useResource } from './state'
 import { ClassPicker, ErrorState, Loading, PageHeading, ScheduleTable, StateMessage } from './ui'
 
-const subjectColors = new Map<string, Accent>([
-  ['math', 'blue'], ['bulgarian', 'red'], ['english', 'purple'], ['tech', 'green'],
-  ['history', 'yellow'], ['sport', 'red'], ['science', 'green'], ['art', 'purple'], ['music', 'yellow'],
-])
-const timetableColors = ['blue', 'green', 'purple', 'yellow', 'red'] as const
+// Timetable colours: same lightness and saturation, only the hue changes (OKLCH),
+// so all subjects look like one palette. The order jumps around the colour wheel.
+const timetableHues = [25, 250, 85, 185, 310, 135, 355, 215, 55, 280, 160, 330, 110, 235, 40, 200]
+const timetableTone: Record<Mode, string> = { light: '70% 0.13', dark: '74% 0.15' }
+const timetableColor = (index: number, mode: Mode) => `oklch(${timetableTone[mode]} ${timetableHues[index]})`
+
+// Every subject in the shown lessons gets its own colour (same subject = same colour).
+function subjectColorIndex(lessons: Lesson[]): Map<string, number> {
+  const ids = [...new Set(lessons.map((lesson) => lesson.subjectId))]
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+  return new Map(ids.map((id, index) => [id, index % timetableHues.length]))
+}
 
 function timeRange({ startsAt, endsAt }: Pick<Lesson, 'startsAt' | 'endsAt'>): string {
   return `${startsAt}–${endsAt}`
@@ -23,7 +30,8 @@ function WeekTable({ dates, today, lessons, activities, teaching, onDay }: {
   dates: string[]; today: string; lessons: Lesson[]; activities: ActivitySession[];
   teaching: boolean; onDay: (date: string) => void
 }) {
-  const { mode, school } = usePortal()
+  const { mode } = usePortal()
+  const colorIndex = subjectColorIndex(lessons)
   const byPeriod = new Map<number, Lesson[]>()
   for (const lesson of lessons) {
     const row = byPeriod.get(lesson.period) ?? []
@@ -39,9 +47,7 @@ function WeekTable({ dates, today, lessons, activities, teaching, onDay }: {
   }
 
   function cellColor(lesson: Lesson): CSSProperties {
-    const index = Math.max(0, school?.subjects.findIndex((subject) => subject.id === lesson.subjectId) ?? 0)
-    const color = subjectColors.get(lesson.subjectId) ?? timetableColors[index % timetableColors.length]
-    return { '--lesson-color': palettes[color][mode] } as CSSProperties
+    return { '--lesson-color': timetableColor(colorIndex.get(lesson.subjectId) ?? 0, mode) } as CSSProperties
   }
 
   return <div className="week-scroll" role="region" aria-label="Седмична програма" tabIndex={0}>
@@ -67,6 +73,7 @@ function WeekTable({ dates, today, lessons, activities, teaching, onDay }: {
               <div className="week-lesson" key={lesson.id} style={cellColor(lesson)}
                 title={times.length > 1 ? timeRange(lesson) : undefined}>
                 <strong>{lesson.subject}</strong>
+                {lesson.detail && <small className="lesson-detail">{lesson.detail}</small>}
                 {(teaching ? lesson.classLabel : lesson.teacherName) && (
                   <small>{teaching ? lesson.classLabel : lesson.teacherName}</small>
                 )}
