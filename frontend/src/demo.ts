@@ -1,5 +1,5 @@
 import {
-  addDays, bells, canManageAppearance, canPublish, randomId, containsTerms, schoolToday, searchTerms, sortLessons, weekday, weekdayLabels,
+  addDays, addMinutes, canManageAppearance, canPublish, randomId, containsTerms, schoolToday, searchTerms, sortLessons, weekday, weekdayLabels,
   type Accent, type Activity, type ActivityKind, type ActivitySession, type ClubDraft, type Credentials, type EventDraft,
   type Lesson, type News, type Person, type PersonKind, type Photo, type Preferences, type Registration, type Role,
   type RoleRequest, type Room, type School, type SchoolOption, type SubjectColors, type User,
@@ -288,20 +288,20 @@ export async function demoCreateEvent(draft: EventDraft): Promise<void> {
     summary: draft.description.split(/(?<=[.!?])\s/)[0] ?? '', description: draft.description,
     image, imageAlt: draft.photo?.alt, date: draft.date, time: draft.time,
     location: draft.roomId, contact: user.name, ownerId: user.id,
-    interestIds: draft.interestIds, subjectIds: draft.subjectIds,
+    interestIds: draft.interestIds, subjectIds: [],
   })
 }
 
 export async function demoCreateClub(draft: ClubDraft): Promise<void> {
   const user = demoPublisher()
   const image = await photoUrl(draft.photo)
-  const slots = [...draft.slots].sort((a, b) => a.day - b.day || a.period - b.period)
+  const slots = [...draft.slots].sort((a, b) => a.day - b.day || a.start.localeCompare(b.start))
   const days = [...new Set(slots.map((slot) => weekdayLabels[slot.day].toLocaleLowerCase('bg-BG')))]
   saveAdded({
     id: `club-${randomId()}`, kind: 'club', title: draft.name,
     summary: draft.description.split(/(?<=[.!?])\s/)[0] || `Извънкласни занимания по ${draft.name.toLocaleLowerCase('bg-BG')}.`,
     description: draft.description, image, imageAlt: draft.photo?.alt,
-    recurrence: 'Всеки ' + days.join(', '), time: bells[slots[0].period]?.[0] ?? '',
+    recurrence: 'Всеки ' + days.join(', '), time: `${slots[0].start}–${addMinutes(slots[0].start, slots[0].duration)}`,
     location: draft.roomId, contact: user.name, ownerId: user.id, interestIds: draft.interestIds, subjectIds: [],
   })
 }

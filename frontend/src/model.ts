@@ -189,15 +189,21 @@ export interface EventDraft {
   durationMinutes: number
   roomId: string
   interestIds: string[]
-  subjectIds: string[]
   photo?: Photo
+}
+
+// Един ден от седмицата, в който се събира школата
+export interface ClubSlot {
+  day: number // 1 = понеделник ... 7 = неделя
+  start: string // 15:30
+  duration: number // минути
 }
 
 export interface ClubDraft {
   name: string
   description: string
   roomId: string
-  slots: { day: number; period: number }[]
+  slots: ClubSlot[]
   // по тях учениците филтрират школите ("Само моите интереси")
   interestIds: string[]
   photo?: Photo
@@ -227,6 +233,20 @@ export interface Registration extends Credentials {
   // Ученик: своят клас. Учител: класът, на който е класен ръководител ('' = не е класен).
   classId: string
   adminCode: string
+}
+
+// '15:30' + 90 минути -> '17:00'
+export function addMinutes(time: string, minutes: number): string {
+  const [hours, mins] = time.split(':').map(Number)
+  const total = (hours * 60 + mins + minutes) % (24 * 60)
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+}
+
+// Продължителност за показване: 90 -> '1 ч 30 мин'
+export function durationLabel(minutes: number): string {
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  return [hours && `${hours} ч`, rest && `${rest} мин`].filter(Boolean).join(' ')
 }
 
 // Случайно id (UUID v4). crypto.randomUUID има само на https:// и localhost,

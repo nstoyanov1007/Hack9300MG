@@ -1310,7 +1310,8 @@ body:has(.portal-modal[open]) { overflow: hidden; }
 .publish-chip input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent-ink); }
 .publish-chip-icon { display: inline-grid; place-items: center; color: var(--tone); }
 .publish-slot { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
-.publish-slot select:first-child { flex: 0 0 40%; }
+.publish-slot > select, .publish-slot > input { flex: 1 1 0; min-width: 0; }
+.publish-slot > select:first-child { flex-grow: 1.4; }
 .publish-add-slot { justify-self: start; display: inline-flex; align-items: center; gap: 5px; }
 .publish-photo { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .publish-photo-button { cursor: pointer; }

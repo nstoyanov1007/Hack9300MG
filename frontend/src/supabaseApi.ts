@@ -5,7 +5,7 @@
 
 import { createClient, type AuthError, type User as AuthUser } from '@supabase/supabase-js'
 import {
-  addDays, bells, randomId, canManageAppearance, containsTerms, palettes, schoolToday, schoolZone, searchTerms, sortLessons, weekday,
+  addDays, addMinutes, bells, randomId, canManageAppearance, containsTerms, palettes, schoolToday, schoolZone, searchTerms, sortLessons, weekday,
   type Accent, type Activity, type ActivityKind, type ActivitySession, type ClubDraft, type Credentials, type EventDraft,
   type Lesson, type News, type Person, type PersonKind, type Photo, type Preferences, type Registration, type RequestStatus,
   type Role, type RoleRequest, type Room, type School, type SchoolOption, type SubjectColors, type User,
@@ -318,13 +318,31 @@ interface ClubRow {
   teacher_id: number | null
   subjects: { subject_id: number; subject_name: string; description: string | null; images: ImageRow } | null
   persons: Name
-  periods: { day_of_week: number; period_number: number; rooms: { name: string } | null }[]
+  periods: ClubPeriod[]
   club_interests: { interest_id: number }[]
+}
+
+interface ClubPeriod {
+  day_of_week: number
+  period_number: number | null
+  start_time: string | null // '15:30:00'
+  duration_min: number | null
+  rooms: { name: string } | null
+}
+
+// Новите школи имат начален час и продължителност; старите - номер на учебен час
+function clubTimes(period: ClubPeriod): [string, string] {
+  if (period.start_time && period.duration_min) {
+    const start = period.start_time.slice(0, 5)
+    return [start, addMinutes(start, period.duration_min)]
+  }
+  return bell(period.period_number ?? 0)
 }
 
 const clubColumns =
   'group_id, teacher_id, subjects!inner(subject_id, subject_name, extracurricular, description, images(url, alt_text)), ' +
-  'persons(first_name, last_name), periods(day_of_week, period_number, rooms(name)), club_interests(interest_id)'
+  'persons(first_name, last_name), periods(day_of_week, period_number, start_time, duration_min, rooms(name)), ' +
+  'club_interests(interest_id)'
 
 // Качва снимката в bucket "photos" и връща публичния ѝ URL
 async function uploadPhoto(photo: Photo | undefined): Promise<{ url: string | null; alt: string | null }> {
@@ -591,9 +609,9 @@ export const supabaseApi = {
     for (let date = from; date <= to; date = addDays(date, 1)) {
       for (const club of clubs) {
         for (const period of club.periods.filter((entry) => entry.day_of_week === dbDay(date))) {
-          const [startsAt, endsAt] = bell(period.period_number)
+          const [startsAt, endsAt] = clubTimes(period)
           sessions.push({
-            id: `${club.group_id}-${date}-${period.period_number}`, date,
+            id: `${club.group_id}-${date}-${startsAt}`, date,
             title: club.subjects?.subject_name ?? '', startsAt, endsAt,
             location: period.rooms?.name ?? '', contact: fullName(club.persons) || undefined,
           })
@@ -678,7 +696,8 @@ export const supabaseApi = {
 
     const clubs = await rows<ClubRow>(withSignal(clubsQuery(), signal))
     return clubs.map((club): Activity => {
-      const periods = [...club.periods].sort((a, b) => a.day_of_week - b.day_of_week || a.period_number - b.period_number)
+      const periods = [...club.periods].sort((a, b) =>
+        a.day_of_week - b.day_of_week || clubTimes(a)[0].localeCompare(clubTimes(b)[0]))
       const subject = club.subjects?.subject_name ?? ''
       const description = club.subjects?.description ?? ''
       return {
@@ -688,7 +707,7 @@ export const supabaseApi = {
         ownerId: club.teacher_id === null ? undefined : String(club.teacher_id),
         ...imageFields(club.subjects?.images ?? null),
         recurrence: unique(periods.map((entry) => weekdayNames[entry.day_of_week])).join(', '),
-        time: periods[0] ? bell(periods[0].period_number)[0] : '',
+        time: periods[0] ? clubTimes(periods[0]).join('–') : '',
         location: periods[0]?.rooms?.name ?? '', contact: fullName(club.persons),
         interestIds: club.club_interests.map((tag) => String(tag.interest_id)),
         subjectIds: club.subjects ? [String(club.subjects.subject_id)] : [],
@@ -731,7 +750,8 @@ export const supabaseApi = {
       p_start: `${draft.date} ${draft.time}`, p_duration_min: draft.durationMinutes,
       p_room_id: draft.roomId ? Number(draft.roomId) : null,
       p_image_url: photo.url, p_image_alt: photo.alt,
-      p_interest_ids: draft.interestIds.map(Number), p_subject_ids: draft.subjectIds.map(Number),
+      // събитията имат само интереси (предметите се припокриваха с тях)
+      p_interest_ids: draft.interestIds.map(Number), p_subject_ids: [],
     })
     if (error) throw publishError(error)
   },

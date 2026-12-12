@@ -4,7 +4,10 @@
 import { ImagePlus, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { api, errorText } from './api'
-import { bells, weekdayLabels, type ActivityKind, type Photo } from './model'
+import { durationLabel, weekdayLabels, type ActivityKind, type ClubSlot, type Photo } from './model'
+
+// Продължителност в минути (събития и школи)
+const durations = [30, 45, 60, 90, 120, 150, 180, 240]
 import { usePortal, useResource } from './state'
 import { ErrorState, InterestIcon, interestLook, Modal } from './ui'
 
@@ -84,7 +87,7 @@ function InterestPicker({ value, onChange, error, required = false }: {
 }
 
 function EventForm({ onDone }: { onDone: () => void }) {
-  const { school, today } = usePortal()
+  const { today } = usePortal()
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [date, setDate] = useState('')
@@ -92,7 +95,6 @@ function EventForm({ onDone }: { onDone: () => void }) {
   const [duration, setDuration] = useState('60')
   const [roomId, setRoomId] = useState('')
   const [interestIds, setInterestIds] = useState<string[]>([])
-  const [subjectIds, setSubjectIds] = useState<string[]>([])
   const [photo, setPhoto] = useState<Photo>()
   const [errors, setErrors] = useState<Errors>({})
   const [error, setError] = useState('')
@@ -112,7 +114,7 @@ function EventForm({ onDone }: { onDone: () => void }) {
     try {
       await api.createEvent({
         title: title.trim(), description: description.trim(), date, time,
-        durationMinutes: Number(duration) || 0, roomId, interestIds, subjectIds, photo,
+        durationMinutes: Number(duration) || 0, roomId, interestIds, photo,
       })
       onDone()
     } catch (reason) {
@@ -139,20 +141,12 @@ function EventForm({ onDone }: { onDone: () => void }) {
       </Field>
       <Field label="Продължителност" id="publish-duration">
         <select id="publish-duration" value={duration} onChange={(event) => setDuration(event.target.value)}>
-          {[30, 45, 60, 90, 120, 180, 240].map((minutes) => <option key={minutes} value={minutes}>
-            {minutes < 60 ? `${minutes} мин` : `${minutes / 60} ч`.replace('.5', ',5')}</option>)}
+          {durations.map((minutes) => <option key={minutes} value={minutes}>{durationLabel(minutes)}</option>)}
         </select>
       </Field>
     </div>
     <Field label="Стая" id="publish-room"><RoomSelect value={roomId} onChange={setRoomId} /></Field>
     <InterestPicker value={interestIds} onChange={setInterestIds} />
-    <fieldset className="publish-field publish-chips">
-      <legend>Предмети</legend>
-      <div>{school?.subjects.map((subject) => <label key={subject.id} className="publish-chip">
-        <input type="checkbox" checked={subjectIds.includes(subject.id)}
-          onChange={() => setSubjectIds(toggle(subjectIds, subject.id))} />{subject.label}
-      </label>)}</div>
-    </fieldset>
     <div className="publish-field"><span className="publish-label">Снимка</span><PhotoPicker photo={photo} onChange={setPhoto} /></div>
     {error && <ErrorState message={error} />}
     <button type="submit" className="button button-primary" disabled={pending}>{pending ? 'Запазване…' : 'Публикувай събитието'}</button>
@@ -163,14 +157,14 @@ function ClubForm({ onDone }: { onDone: () => void }) {
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [roomId, setRoomId] = useState('')
-  const [slots, setSlots] = useState([{ day: 2, period: 8 }])
+  const [slots, setSlots] = useState<ClubSlot[]>([{ day: 2, start: '15:30', duration: 90 }])
   const [interestIds, setInterestIds] = useState<string[]>([])
   const [photo, setPhoto] = useState<Photo>()
   const [errors, setErrors] = useState<Errors>({})
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
 
-  function setSlot(index: number, change: Partial<{ day: number; period: number }>) {
+  function setSlot(index: number, change: Partial<ClubSlot>) {
     setSlots(slots.map((slot, position) => position === index ? { ...slot, ...change } : slot))
   }
 
@@ -178,7 +172,8 @@ function ClubForm({ onDone }: { onDone: () => void }) {
     event.preventDefault()
     const found: Errors = {}
     if (name.trim().length < 3) found.name = 'Въведи име на школата (поне 3 знака).'
-    if (new Set(slots.map((slot) => `${slot.day}-${slot.period}`)).size !== slots.length) found.slots = 'Един и същ час е избран два пъти.'
+    if (slots.some((slot) => !/^\d{2}:\d{2}$/.test(slot.start))) found.slots = 'Избери начален час за всеки ден.'
+    else if (new Set(slots.map((slot) => `${slot.day}-${slot.start}`)).size !== slots.length) found.slots = 'Един и същ час е избран два пъти.'
     if (!interestIds.length) found.interests = 'Избери поне един интерес, за да намират учениците школата.'
     setErrors(found)
     if (Object.keys(found).length) return
@@ -209,15 +204,21 @@ function ClubForm({ onDone }: { onDone: () => void }) {
         <select aria-label="Ден" value={slot.day} onChange={(event) => setSlot(index, { day: Number(event.target.value) })}>
           {Object.entries(weekdayLabels).map(([day, label]) => <option key={day} value={day}>{label}</option>)}
         </select>
-        <select aria-label="Час" value={slot.period} onChange={(event) => setSlot(index, { period: Number(event.target.value) })}>
-          {Object.entries(bells).map(([period, [start, end]]) => <option key={period} value={period}>{period}. час · {start}–{end}</option>)}
+        <input type="time" aria-label="Начален час" value={slot.start}
+          onChange={(event) => setSlot(index, { start: event.target.value })} />
+        <select aria-label="Продължителност" value={slot.duration}
+          onChange={(event) => setSlot(index, { duration: Number(event.target.value) })}>
+          {durations.map((minutes) => <option key={minutes} value={minutes}>{durationLabel(minutes)}</option>)}
         </select>
         {slots.length > 1 && <button type="button" className="icon-button" aria-label="Махни този час"
           onClick={() => setSlots(slots.filter((_, position) => position !== index))}><Trash2 size={17} /></button>}
       </div>)}
       {errors.slots && <p className="field-error">{errors.slots}</p>}
       <button type="button" className="text-link publish-add-slot"
-        onClick={() => setSlots([...slots, { day: Math.min(5, (slots.at(-1)?.day ?? 1) + 1), period: slots.at(-1)?.period ?? 8 }])}>
+        onClick={() => setSlots([...slots, {
+          day: Math.min(5, (slots.at(-1)?.day ?? 1) + 1),
+          start: slots.at(-1)?.start ?? '15:30', duration: slots.at(-1)?.duration ?? 90,
+        }])}>
         <Plus size={16} aria-hidden="true" />Още един ден
       </button>
     </fieldset>

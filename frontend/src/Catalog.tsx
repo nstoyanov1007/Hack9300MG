@@ -15,7 +15,7 @@ export function Catalog({ kind }: { kind: ActivityKind }) {
   const [params] = useSearchParams()
   const [detail, setDetail] = useState<Content>()
   const [query, setQuery] = useState(() => params.get('q') ?? '')
-  const [subject, setSubject] = useState('')
+  const [interest, setInterest] = useState('')
   const [personal, setPersonal] = useState(false)
   const [adding, setAdding] = useState(false)
   const [saved, setSaved] = useState('')
@@ -25,20 +25,18 @@ export function Catalog({ kind }: { kind: ActivityKind }) {
   const interestIds = user?.interestIds ?? []
 
   const items = (result.value ?? []).filter((entry) => {
-    const subjects = school?.subjects.filter((item) => entry.subjectIds.includes(item.id)).map((item) => item.label) ?? []
     const interests = school?.interests.filter((item) => entry.interestIds.includes(item.id)).map((item) => item.label) ?? []
-    // Школите се филтрират по интерес (всяка школа е свой собствен "предмет"); събитията - по предмет
-    const matchesFilter = !subject || (kind === 'club' ? entry.interestIds : entry.subjectIds).includes(subject)
-    return matchesFilter &&
+    // Събитията и школите се филтрират само по интереси (предметите се припокриваха с тях)
+    return (!interest || entry.interestIds.includes(interest)) &&
       (!personal || matchesInterests(entry, interestIds)) &&
-      containsTerms([entry.title, entry.summary, ...subjects, ...interests].join(' '), terms)
+      containsTerms([entry.title, entry.summary, ...interests].join(' '), terms)
   }).sort((a, b) => kind === 'event'
     ? `${a.date ?? ''}${a.time}`.localeCompare(`${b.date ?? ''}${b.time}`)
     : a.title.localeCompare(b.title, 'bg'))
 
   function clearFilters() {
     setQuery('')
-    setSubject('')
+    setInterest('')
     setPersonal(false)
   }
 
@@ -55,17 +53,16 @@ export function Catalog({ kind }: { kind: ActivityKind }) {
     <div className="panel filter-bar">
       <label className="search-field">
         <Search size={19} aria-hidden="true" />
-        <input type="search" aria-label={kind === 'club' ? 'Търсене по дума или интерес' : 'Търсене по дума или предмет'} value={query} maxLength={120}
-          placeholder={kind === 'event' ? 'Търси събитие или предмет…' : 'Търси школа или интерес…'}
+        <input type="search" aria-label="Търсене по дума или интерес" value={query} maxLength={120}
+          placeholder={kind === 'event' ? 'Търси събитие или интерес…' : 'Търси школа или интерес…'}
           onChange={(event) => setQuery(event.target.value)} />
       </label>
       <label className="select-shell">
         <Filter size={17} aria-hidden="true" />
-        <select aria-label={kind === 'club' ? 'Филтър по интерес' : 'Филтър по предмет'} value={subject}
-          onChange={(event) => setSubject(event.target.value)}>
-          <option value="">{kind === 'club' ? 'Всички интереси' : 'Всички предмети'}</option>
-          {(kind === 'club' ? school?.interests : school?.subjects)
-            ?.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}
+        <select aria-label="Филтър по интерес" value={interest}
+          onChange={(event) => setInterest(event.target.value)}>
+          <option value="">Всички интереси</option>
+          {school?.interests.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}
         </select>
         <ChevronDown size={16} aria-hidden="true" />
       </label>
@@ -80,7 +77,7 @@ export function Catalog({ kind }: { kind: ActivityKind }) {
     {result.value && <>
       <div className="result-bar">
         <span aria-live="polite">{items.length === 1 ? '1 резултат' : `${items.length} резултата`}</span>
-        {(query || subject || personal) && <button className="text-link" onClick={clearFilters}>Изчисти филтрите</button>}
+        {(query || interest || personal) && <button className="text-link" onClick={clearFilters}>Изчисти филтрите</button>}
       </div>
       {items.length ? <div className="entry-grid">
         {items.map((entry) => <ContentCard key={entry.id} entry={entry} onOpen={() => setDetail(entry)}
@@ -96,7 +93,7 @@ export function Catalog({ kind }: { kind: ActivityKind }) {
           ? <StateMessage title="Първо избери интересите си" description="След това ще виждаш предложения по тези теми."
             icon={CalendarDays} action={<TextLink to="/interesi">Избери интереси</TextLink>} />
           : <StateMessage title="Няма съвпадения"
-            description={kind === 'club' ? 'Промени търсенето или избери друг интерес.' : 'Промени търсенето или избери друг предмет.'} />}
+            description="Промени търсенето или избери друг интерес." />}
       </div>}
     </>}
     {detail && <ContentDetails entry={detail} onClose={() => setDetail(undefined)} />}
