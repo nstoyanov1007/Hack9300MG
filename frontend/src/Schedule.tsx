@@ -1,4 +1,4 @@
-import { CalendarDays, ChevronLeft, ChevronRight, MapPin, Sparkles } from 'lucide-react'
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, GraduationCap, MapPin, Sparkles } from 'lucide-react'
 import { useState, type CSSProperties } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
@@ -7,7 +7,7 @@ import {
   type ActivitySession, type Lesson, type Mode,
 } from './model'
 import { usePortal, useResource } from './state'
-import { ClassPicker, ErrorState, Loading, PageHeading, ScheduleTable, StateMessage } from './ui'
+import { ErrorState, Loading, PageHeading, ScheduleTable, StateMessage } from './ui'
 
 // Timetable colours: same lightness and saturation, only the hue changes (OKLCH),
 // so all subjects look like one palette. The order jumps around the colour wheel.
@@ -117,8 +117,28 @@ function DayActivities({ activities }: { activities: ActivitySession[] }) {
   </section>
 }
 
+const MINE = 'mine'
+
+// Chooses whose timetable to look at. Only changes what is shown: it never saves anything
+// (the student's own class is changed in the profile).
+function ScheduleViewPicker({ value, showMine, onChange }: {
+  value: string; showMine: boolean; onChange: (value: string) => void
+}) {
+  const { school } = usePortal()
+  return <div className="class-picker">
+    <label className="select-shell">
+      <GraduationCap size={19} aria-hidden="true" />
+      <select value={value} aria-label="Чия програма" onChange={(event) => onChange(event.target.value)}>
+        {showMine && <option value={MINE}>Моята програма</option>}
+        {school?.classes.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
+      </select>
+      <ChevronDown size={16} aria-hidden="true" />
+    </label>
+  </div>
+}
+
 export function Schedule() {
-  const { user, today } = usePortal()
+  const { user, school, today } = usePortal()
   const { search, hash } = useLocation()
   const navigate = useNavigate()
   const [selectedDate, setSelectedDate] = useState(today)
@@ -126,13 +146,21 @@ export function Schedule() {
   const dayView = hash !== '#sedmica' && new URLSearchParams(search).get('gledka') !== 'sedmica'
   const from = dayView ? selectedDate : mondayOf(selectedDate)
   const to = dayView ? selectedDate : addDays(from, 6)
-  const classId = user?.classId
   const teaching = hasTeachingSchedule(user?.role)
-  const showActivities = user?.role === 'student' && includeActivities
+  const student = user?.role === 'student'
+  // Students and teachers have their own timetable; others (admins) only pick a class.
+  const hasOwn = student || teaching
+  const [picked, setPicked] = useState<string | null>(null)
+  const shown = picked ?? (hasOwn ? MINE : school?.classes[0]?.id ?? '')
+  const mine = shown === MINE
+  const viewClassId = mine ? null : shown || null
+  const teachingView = mine && teaching
+  const ready = mine ? teaching || Boolean(user?.classId) : Boolean(viewClassId)
+  const showActivities = mine && student && includeActivities
 
-  const result = useResource(`schedule:${teaching ? user?.id : classId}:${from}:${to}`, (signal) => {
-    if (teaching && user) return api.teachingSchedule(user.id, from, to, signal)
-    return classId ? api.schedule(classId, from, to, signal) : Promise.resolve([])
+  const result = useResource(`schedule:${shown}:${user?.id}:${from}:${to}`, (signal) => {
+    if (mine && user) return teaching ? api.teachingSchedule(user.id, from, to, signal) : api.mySchedule(user.id, from, to, signal)
+    return viewClassId ? api.schedule(viewClassId, from, to, signal) : Promise.resolve([])
   })
   const activityResult = useResource(`enrolled:${showActivities ? `${user?.id}:${from}:${to}` : 'hidden'}`, (signal) =>
     showActivities && user ? api.enrolledActivities(user.id, from, to, signal) : Promise.resolve([]))
@@ -150,9 +178,10 @@ export function Schedule() {
   }
 
   return <>
-    <PageHeading title="Програма" description={teaching
-      ? 'Виж часовете, класовете и стаите за преподаване.'
-      : 'Виж часовете и стаите за избрания клас.'} actions={!teaching && <ClassPicker />} />
+    <PageHeading title="Програма" description={!mine
+      ? 'Програмата на целия клас, с всички групи.'
+      : teaching ? 'Виж часовете, класовете и стаите за преподаване.' : 'Твоите часове и стаи.'}
+      actions={<ScheduleViewPicker value={shown} showMine={hasOwn} onChange={setPicked} />} />
     <section className="panel schedule-page" aria-label="Учебна програма">
       <div className="schedule-controls">
         <div className="date-controls">
@@ -164,7 +193,7 @@ export function Schedule() {
           <button className="button button-outline button-small" onClick={() => setSelectedDate(today)}>Днес</button>
         </div>
         <div className="schedule-options">
-          {user?.role === 'student' && <label className="schedule-activities-check">
+          {mine && student && <label className="schedule-activities-check">
             <input type="checkbox" checked={includeActivities}
               onChange={(event) => setIncludeActivities(event.target.checked)} />
             Покажи моите извънкласни дейности
@@ -175,17 +204,19 @@ export function Schedule() {
           </div>
         </div>
       </div>
-      {!classId && !teaching && <StateMessage title="Избери клас, за да видиш програмата." icon={CalendarDays} />}
-      {(classId || teaching) && <>
+      {!ready && <StateMessage icon={CalendarDays} title={mine
+        ? 'Избери си клас от профила, за да видиш своята програма.'
+        : 'Избери клас, за да видиш програмата.'} />}
+      {ready && <>
         {result.loading && <Loading label="Зареждане на програмата…" />}
         {result.error && <ErrorState message={result.error} retry={result.retry} />}
-        {result.value && dayView && <ScheduleTable lessons={lessons} teacher={teaching} />}
+        {result.value && dayView && <ScheduleTable lessons={lessons} teacher={teachingView} />}
       </>}
       {!dayView && (lessons.length > 0 || activities.length > 0) && (
-        <WeekTable today={today} dates={weekDates} lessons={lessons} activities={activities} teaching={teaching}
+        <WeekTable today={today} dates={weekDates} lessons={lessons} activities={activities} teaching={teachingView}
           onDay={(date) => { setSelectedDate(date); setView('day') }} />
       )}
-      {!dayView && (classId || teaching) && result.value && !lessons.length && !activities.length &&
+      {!dayView && ready && result.value && !lessons.length && !activities.length &&
         <StateMessage title="Няма учебни часове за тази седмица." icon={CalendarDays} />}
       {showActivities && <>
         {activityResult.loading && <Loading label="Зареждане на извънкласните дейности…" />}

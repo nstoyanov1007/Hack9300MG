@@ -80,8 +80,17 @@ const restApi = {
     })
     return result.accent
   },
+  // The whole class: every group, so група 1 and група 2 can be in the same period.
   async schedule(classId: string, from: string, to: string, signal?: AbortSignal): Promise<Lesson[]> {
     return isDemo ? classLessons(classId, from, to) : request('/schedule' + query({ classId, from, to }), { signal })
+  },
+  // Only the student's own lessons (their own група), never two at once.
+  async mySchedule(_userId: string, from: string, to: string, signal?: AbortSignal): Promise<Lesson[]> {
+    if (isDemo) {
+      const classId = demoSession()?.classId
+      return classId ? classLessons(classId, from, to) : []
+    }
+    return request('/me/schedule' + query({ from, to }), { signal })
   },
   async teachingSchedule(userId: string, from: string, to: string, signal?: AbortSignal): Promise<Lesson[]> {
     return isDemo ? demoTeachingSchedule(userId, from, to)

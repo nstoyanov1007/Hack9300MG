@@ -210,21 +210,13 @@ async function substitutionsFor(periodIds: number[], from: string, to: string, s
     .in('period_id', periodIds).gte('date', from).lte('date', to), signal))
 }
 
-// Групите не са свързани директно с клас, затова класът на групата
-// се взима от учениците в нея (student_groups -> student_classes -> class).
+// Класът на всяка група идва от groups.class_id (клубовете нямат клас).
 async function groupClassLabels(groupIds: number[], signal?: AbortSignal): Promise<Map<number, string>> {
   const labels = new Map<number, string>()
   if (!groupIds.length) return labels
-  const members = await rows<{
-    group_id: number
-    persons: { student_classes: { classes: { graduation_year: number; letter: string } | null }[] } | null
-  }>(withSignal(db().from('student_groups')
-    .select('group_id, persons(student_classes(classes(graduation_year, letter)))')
-    .in('group_id', groupIds), signal))
-  for (const member of members) {
-    const entry = member.persons?.student_classes[0]?.classes
-    if (entry && !labels.has(member.group_id)) labels.set(member.group_id, classLabel(entry))
-  }
+  const groups = await rows<{ group_id: number; classes: { graduation_year: number; letter: string } | null }>(
+    withSignal(db().from('groups').select('group_id, classes(graduation_year, letter)').in('group_id', groupIds), signal))
+  for (const group of groups) if (group.classes) labels.set(group.group_id, classLabel(group.classes))
   return labels
 }
 
@@ -255,31 +247,34 @@ function expandLessons(
   return sortLessons(lessons)
 }
 
-// Keeps only the student's own group when a class is split ("група 1" / "група 2").
-// A student who is in none of the groups of that subject still sees all of them.
-function ownGroupsOnly(periods: PeriodRow[], ownGroupIds: Set<number>): PeriodRow[] {
-  const key = (period: PeriodRow) => `${period.groups?.subjects?.subject_id}:${period.groups?.preparation}`
-  const assigned = new Set(periods.filter((period) => period.groups?.name && ownGroupIds.has(period.group_id)).map(key))
-  return periods.filter((period) => !period.groups?.name || ownGroupIds.has(period.group_id) || !assigned.has(key(period)))
+// A student's own timetable: their class, but only their own groups. null = not a student in a class.
+async function studentSchedule(studentId: number, from: string, to: string, signal?: AbortSignal): Promise<Lesson[] | null> {
+  const [studentClass] = await rows<{ class_id: number }>(withSignal(db().from('student_classes')
+    .select('class_id').eq('student_id', studentId), signal))
+  return studentClass ? classSchedule(studentClass.class_id, from, to, signal, studentId) : null
 }
 
-// studentId: show the timetable as this student sees it (only their own groups).
+// Keeps only the student's own group when a class is split ("група 1" / "група 2").
+// Every student has a group in each split subject: a trigger on student_classes takes care of it.
+function ownGroupsOnly(periods: PeriodRow[], ownGroupIds: Set<number>): PeriodRow[] {
+  return periods.filter((period) => !period.groups?.name || ownGroupIds.has(period.group_id))
+}
+
+// The class timetable comes from the groups of that class (groups.class_id).
+// studentId: show it as this student sees it (only their own groups).
 async function classSchedule(
   classId: number, from: string, to: string, signal?: AbortSignal, studentId?: number,
 ): Promise<Lesson[]> {
-  const [classRows, students] = await Promise.all([
+  const [classRows, groups, memberships] = await Promise.all([
     rows<{ graduation_year: number; letter: string }>(withSignal(db().from('classes')
       .select('graduation_year, letter').eq('class_id', classId), signal)),
-    rows<{ student_id: number }>(withSignal(db().from('student_classes')
-      .select('student_id').eq('class_id', classId), signal)),
+    rows<{ group_id: number }>(withSignal(db().from('groups').select('group_id').eq('class_id', classId), signal)),
+    studentId === undefined ? Promise.resolve([]) : rows<{ group_id: number }>(withSignal(db().from('student_groups')
+      .select('group_id').eq('student_id', studentId), signal)),
   ])
-  if (!students.length) return []
-
-  const memberships = await rows<{ student_id: number; group_id: number }>(withSignal(db().from('student_groups')
-    .select('student_id, group_id').in('student_id', students.map((entry) => entry.student_id)), signal))
-  const classPeriods = await periodsWhere('group_id', unique(memberships.map((entry) => entry.group_id)), signal)
-  const periods = studentId === undefined ? classPeriods : ownGroupsOnly(classPeriods,
-    new Set(memberships.filter((entry) => entry.student_id === studentId).map((entry) => entry.group_id)))
+  const classPeriods = await periodsWhere('group_id', groups.map((entry) => entry.group_id), signal)
+  const periods = studentId === undefined ? classPeriods
+    : ownGroupsOnly(classPeriods, new Set(memberships.map((entry) => entry.group_id)))
   const substitutions = await substitutionsFor(periods.map((entry) => entry.period_id), from, to, signal)
 
   const label = classRows[0] ? classLabel(classRows[0]) : undefined
@@ -439,11 +434,14 @@ export const supabaseApi = {
     return accent
   },
 
+  // The whole class: every group, so група 1 and група 2 can be in the same period.
   async schedule(classId: string, from: string, to: string, signal?: AbortSignal): Promise<Lesson[]> {
-    // A student looking at their own class sees only their own groups.
-    const profile = await currentProfile()
-    const studentId = profile?.role === 'student' && profile.classId === classId ? Number(profile.id) : undefined
-    return classSchedule(Number(classId), from, to, signal, studentId)
+    return classSchedule(Number(classId), from, to, signal)
+  },
+
+  // Only the student's own lessons (their own група), never two at once.
+  async mySchedule(userId: string, from: string, to: string, signal?: AbortSignal): Promise<Lesson[]> {
+    return await studentSchedule(Number(userId), from, to, signal) ?? []
   },
 
   async teachingSchedule(userId: string, from: string, to: string, signal?: AbortSignal): Promise<Lesson[]> {
@@ -501,11 +499,8 @@ export const supabaseApi = {
   },
 
   async personSchedule(id: string, date: string, signal?: AbortSignal): Promise<Lesson[]> {
-    const [studentClass] = await rows<{ class_id: number }>(withSignal(db().from('student_classes')
-      .select('class_id').eq('student_id', Number(id)), signal))
-    return studentClass
-      ? classSchedule(studentClass.class_id, date, date, signal, Number(id))
-      : teacherSchedule(Number(id), date, date, signal)
+    const lessons = await studentSchedule(Number(id), date, date, signal)
+    return lessons ?? teacherSchedule(Number(id), date, date, signal)
   },
 
   async news(signal?: AbortSignal): Promise<News[]> {

@@ -16,7 +16,8 @@ export function Dashboard() {
   const teaching = hasTeachingSchedule(user?.role)
   const lessons = useResource(`today:${teaching ? user?.id : classId}:${today}`, (signal) => {
     if (teaching && user) return api.teachingSchedule(user.id, today, today, signal)
-    return classId ? api.schedule(classId, today, today, signal) : Promise.resolve([])
+    // the student's own lessons (own група only), not the whole class
+    return classId && user ? api.mySchedule(user.id, today, today, signal) : Promise.resolve([])
   })
   const news = useResource('news', api.news)
   const events = useResource('events', (signal) => api.activities('event', signal))
@@ -43,7 +44,7 @@ export function Dashboard() {
 
     <div className="dashboard-grid">
       <section className="panel dashboard-schedule" aria-labelledby="today-title">
-        <SectionTitle title="Програма за днес" icon={CalendarDays} id="today-title" actions={!teaching && <ClassPicker minimal />} />
+        <SectionTitle title="Програма за днес" icon={CalendarDays} id="today-title" actions={!teaching && !classId && <ClassPicker minimal />} />
         {classId || teaching ? <>
           {lessons.loading && <Loading label="Зареждане на програмата…" />}
           {lessons.error && <ErrorState message={lessons.error} retry={lessons.retry} />}
