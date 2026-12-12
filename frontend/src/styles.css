@@ -1202,6 +1202,42 @@ body:has(.portal-modal[open]) { overflow: hidden; }
 .modal-header h2 { font-size: clamp(21px, 4vw, 28px); font-weight: 850; line-height: 1.2; letter-spacing: -.045em; }
 .modal-header p { margin-top: 5px; color: var(--muted); font-size: 12px; font-weight: 700; line-height: 1.5; }
 .detail-image { width: 100%; max-height: 245px; object-fit: cover; border-radius: 10px; }
+.detail-actions { display: flex; justify-content: flex-end; margin-top: 14px; }
+
+/* Формите за ново събитие / школа (Publish.tsx) */
+.publish-form { display: grid; gap: 13px; }
+.publish-field { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; font-size: 12px; font-weight: 800; }
+.publish-field legend, .publish-label { margin-bottom: 6px; padding: 0; }
+.publish-form input:not([type='checkbox']):not([type='file']), .publish-form select, .publish-form textarea {
+  display: block;
+  width: 100%;
+  min-height: 41px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+.publish-form textarea { resize: vertical; line-height: 1.5; }
+.publish-form [aria-invalid='true'] { border-color: var(--danger); }
+.publish-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.publish-chips > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.publish-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--wash); font-weight: 700; cursor: pointer; }
+.publish-chip:has(input:checked) { border-color: var(--focus); background: var(--tint); }
+.publish-chip input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent-ink); }
+.publish-slot { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.publish-slot select:first-child { flex: 0 0 40%; }
+.publish-add-slot { justify-self: start; display: inline-flex; align-items: center; gap: 5px; }
+.publish-photo { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.publish-photo-button { cursor: pointer; }
+.publish-photo-button:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.publish-photo-preview { width: 76px; height: 54px; object-fit: cover; border-radius: 8px; }
+.publish-photo > input { flex: 1 1 200px; }
+.publish-saved { margin: -6px 0 12px; }
+@media (max-width: 560px) { .publish-row { grid-template-columns: 1fr 1fr; } }
 .detail-copy { margin-block: 14px; font-size: 14px; line-height: 1.7; }
 .detail-subtitle { display: flex; align-items: center; gap: 8px; margin: 17px 0 11px; font-size: 15px; }
 .detail-subtitle svg { color: var(--accent-ink); }

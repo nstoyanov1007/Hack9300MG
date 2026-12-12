@@ -1,7 +1,8 @@
 import {
-  addDays, canManageAppearance, containsTerms, schoolToday, searchTerms, sortLessons, weekday,
-  type Accent, type Activity, type ActivityKind, type ActivitySession, type Credentials, type Lesson, type News,
-  type Person, type PersonKind, type Preferences, type Registration, type Role, type RoleRequest, type School, type User,
+  addDays, bells, canManageAppearance, canPublish, containsTerms, schoolToday, searchTerms, sortLessons, weekday, weekdayLabels,
+  type Accent, type Activity, type ActivityKind, type ActivitySession, type ClubDraft, type Credentials, type EventDraft,
+  type Lesson, type News, type Person, type PersonKind, type Photo, type Preferences, type Registration, type Role,
+  type RoleRequest, type Room, type School, type User,
 } from './model'
 
 const classes = Array.from({ length: 12 }, (_, index) => index + 1).flatMap((grade) => [
@@ -238,7 +239,73 @@ export function demoActivities(kind: ActivityKind): Activity[] {
       recurrence: 'Всеки петък', time: '14:00', location: 'Кабинет 302', contact: 'Теодора Петрова',
       interestIds: ['languages'], subjectIds: ['english'] },
   ]
-  return entries.filter((entry) => entry.kind === kind)
+  return [...entries, ...readLocal<Activity[]>(addedKey, [])].filter((entry) => entry.kind === kind)
+}
+
+// Събития и школи, добавени от учители в демо режим (пазят се в браузъра)
+const addedKey = key('added-activities')
+
+export function demoRooms(): Room[] {
+  const names = [...new Set(subjects.flatMap((subject) => subject.rooms))]
+  return names.sort((a, b) => a.localeCompare(b, 'bg', { numeric: true })).map((name) => ({ id: name, label: name }))
+}
+
+function photoUrl(photo: Photo | undefined): Promise<string | undefined> {
+  if (!photo) return Promise.resolve(undefined)
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(new Error('Снимката не можа да се прочете.'))
+    reader.readAsDataURL(photo.file)
+  })
+}
+
+function saveAdded(activity: Activity) {
+  try {
+    localStorage.setItem(addedKey, JSON.stringify([...readLocal<Activity[]>(addedKey, []), activity]))
+  } catch {
+    throw new Error('Снимката е твърде голяма за демо режима. Опитай с по-малка.')
+  }
+}
+
+function demoPublisher(): User {
+  const user = demoSession()
+  if (!canPublish(user?.role)) throw new Error('Само учители могат да добавят събития и школи.')
+  return user!
+}
+
+export async function demoCreateEvent(draft: EventDraft): Promise<void> {
+  const user = demoPublisher()
+  const image = await photoUrl(draft.photo)
+  saveAdded({
+    id: `event-${crypto.randomUUID()}`, kind: 'event', title: draft.title,
+    summary: draft.description.split(/(?<=[.!?])\s/)[0] ?? '', description: draft.description,
+    image, imageAlt: draft.photo?.alt, date: draft.date, time: draft.time,
+    location: draft.roomId, contact: user.name, ownerId: user.id,
+    interestIds: draft.interestIds, subjectIds: draft.subjectIds,
+  })
+}
+
+export async function demoCreateClub(draft: ClubDraft): Promise<void> {
+  const user = demoPublisher()
+  const image = await photoUrl(draft.photo)
+  const slots = [...draft.slots].sort((a, b) => a.day - b.day || a.period - b.period)
+  const days = [...new Set(slots.map((slot) => weekdayLabels[slot.day].toLocaleLowerCase('bg-BG')))]
+  saveAdded({
+    id: `club-${crypto.randomUUID()}`, kind: 'club', title: draft.name,
+    summary: draft.description.split(/(?<=[.!?])\s/)[0] || `Извънкласни занимания по ${draft.name.toLocaleLowerCase('bg-BG')}.`,
+    description: draft.description, image, imageAlt: draft.photo?.alt,
+    recurrence: 'Всеки ' + days.join(', '), time: bells[slots[0].period]?.[0] ?? '',
+    location: draft.roomId, contact: user.name, ownerId: user.id, interestIds: [], subjectIds: [],
+  })
+}
+
+export function demoDeleteActivity(activity: Activity): void {
+  const user = demoSession()
+  if (!activity.ownerId || (activity.ownerId !== user?.id && !canManageAppearance(user?.role))) {
+    throw new Error('Можеш да триеш само своите събития и школи.')
+  }
+  localStorage.setItem(addedKey, JSON.stringify(readLocal<Activity[]>(addedKey, []).filter((entry) => entry.id !== activity.id)))
 }
 
 const studentEnrollments = [

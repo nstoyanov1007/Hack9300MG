@@ -48,6 +48,24 @@ export function hasTeachingSchedule(role: Role | undefined): boolean {
   return role === 'teacher' || role === 'teacher_admin'
 }
 
+// Кой добавя събития и школи (базата проверява същото в create_event / create_club)
+export function canPublish(role: Role | undefined): boolean {
+  return role === 'teacher' || role === 'teacher_admin' || role === 'admin'
+}
+
+// Часовете на звънеца. Базата пази само номера на часа. 9. и 10. са за школите следобед.
+export const bells: Record<number, [string, string]> = {
+  0: ['07:10', '07:55'], // нулев час
+  1: ['08:00', '08:45'], 2: ['08:55', '09:40'], 3: ['09:50', '10:35'], 4: ['10:55', '11:40'],
+  5: ['11:50', '12:35'], 6: ['12:45', '13:30'], 7: ['13:40', '14:25'], 8: ['14:35', '15:20'],
+  9: ['15:30', '16:15'], 10: ['16:25', '17:10'],
+}
+
+// day: 1 = понеделник ... 7 = неделя (както в базата)
+export const weekdayLabels: Record<number, string> = {
+  1: 'Понеделник', 2: 'Вторник', 3: 'Сряда', 4: 'Четвъртък', 5: 'Петък', 6: 'Събота', 7: 'Неделя',
+}
+
 export function canManageAppearance(role: Role | undefined): boolean {
   return role === 'admin' || role === 'teacher_admin'
 }
@@ -134,6 +152,38 @@ export interface Activity extends Entry {
   recurrence?: string
   location: string
   contact: string
+  // person id на организатора (събитие) или учителя (школа): той може да го изтрие
+  ownerId?: string
+}
+
+export interface Room {
+  id: string
+  label: string
+}
+
+export interface Photo {
+  file: File
+  alt: string
+}
+
+export interface EventDraft {
+  title: string
+  description: string
+  date: string // 2026-12-20
+  time: string // 14:30
+  durationMinutes: number
+  roomId: string
+  interestIds: string[]
+  subjectIds: string[]
+  photo?: Photo
+}
+
+export interface ClubDraft {
+  name: string
+  description: string
+  roomId: string
+  slots: { day: number; period: number }[]
+  photo?: Photo
 }
 
 export interface ActivitySession {

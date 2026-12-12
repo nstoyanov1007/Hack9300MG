@@ -1,11 +1,11 @@
 import {
-  classLessons, demoActivities, demoDecideRoleRequest, demoEnrolledActivities, demoLogin, demoLogout, demoNews, demoPeople,
-  demoPersonLessons, demoPreferences, demoRegister, demoRoleRequests, demoSchool, demoSession, demoTeachingSchedule,
-  demoUpdateAccent,
+  classLessons, demoActivities, demoCreateClub, demoCreateEvent, demoDecideRoleRequest, demoDeleteActivity,
+  demoEnrolledActivities, demoLogin, demoLogout, demoNews, demoPeople, demoPersonLessons, demoPreferences, demoRegister,
+  demoRoleRequests, demoRooms, demoSchool, demoSession, demoTeachingSchedule, demoUpdateAccent,
 } from './demo'
 import type {
-  Accent, Activity, ActivityKind, ActivitySession, Credentials, Lesson, News, Person,
-  PersonKind, Preferences, Registration, RoleRequest, School, User,
+  Accent, Activity, ActivityKind, ActivitySession, ClubDraft, Credentials, EventDraft, Lesson, News, Person,
+  PersonKind, Preferences, Registration, RoleRequest, Room, School, User,
 } from './model'
 import { isSupabase, supabaseApi } from './supabaseApi'
 
@@ -119,6 +119,20 @@ const restApi = {
   },
   async activities(kind: ActivityKind, signal?: AbortSignal): Promise<Activity[]> {
     return isDemo ? demoActivities(kind) : request('/activities' + query({ kind }), { signal })
+  },
+  async rooms(signal?: AbortSignal): Promise<Room[]> {
+    return isDemo ? demoRooms() : request('/rooms', { signal })
+  },
+  async createEvent(draft: EventDraft): Promise<void> {
+    if (isDemo) return demoCreateEvent(draft)
+    throw new Error('Добавянето на събития работи с Supabase или в демо режим.')
+  },
+  async createClub(draft: ClubDraft): Promise<void> {
+    if (isDemo) return demoCreateClub(draft)
+    throw new Error('Добавянето на школи работи с Supabase или в демо режим.')
+  },
+  async deleteActivity(activity: Activity): Promise<void> {
+    return isDemo ? demoDeleteActivity(activity) : request(`/activities/${encodeURIComponent(activity.id)}`, { method: 'DELETE' })
   },
 }
 

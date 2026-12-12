@@ -1,12 +1,14 @@
 import {
   ArrowRight, ArrowUpRight, BookOpen, CalendarDays, ChevronDown, CircleAlert, Clock3,
   Cpu, FlaskConical, GraduationCap, HeartHandshake, Languages, LoaderCircle, MailCheck, MapPin, Music2,
-  Palette, Search, Tag, Trophy, X, type LucideIcon,
+  Palette, Search, Tag, Trash2, Trophy, X, type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { errorText } from './api'
-import { formatDay, formatNewsDate, type Activity, type Content, type Interest, type Lesson } from './model'
+import { api, errorText } from './api'
+import {
+  canManageAppearance, formatDay, formatNewsDate, type Activity, type Content, type Interest, type Lesson,
+} from './model'
 import { usePortal } from './state'
 
 const interestIcons: Record<string, LucideIcon> = {
@@ -162,7 +164,7 @@ export function ContentCard({ entry, onOpen }: { entry: Content; onOpen: () => v
       </p>
       <h3><button className="entry-open" onClick={onOpen}>{entry.title}<ArrowUpRight size={18} aria-hidden="true" /></button></h3>
       <p className="entry-summary">{entry.summary}</p>
-      {'location' in entry && <p className="entry-location"><MapPin size={15} aria-hidden="true" />{entry.location}</p>}
+      {'location' in entry && entry.location && <p className="entry-location"><MapPin size={15} aria-hidden="true" />{entry.location}</p>}
     </div>
   </article>
 }
@@ -194,8 +196,27 @@ export function Modal({ title, subheading, onClose, children }: {
   </dialog>
 }
 
-export function ContentDetails({ entry, onClose }: { entry: Content; onClose: () => void }) {
-  const { school } = usePortal()
+export function ContentDetails({ entry, onClose, onDeleted }: { entry: Content; onClose: () => void; onDeleted?: () => void }) {
+  const { school, user } = usePortal()
+  const [deleting, setDeleting] = useState(false)
+  const [error, setError] = useState('')
+  // Своето събитие/школа може да се изтрие; админите могат всяко (базата проверява същото)
+  const removable = Boolean(onDeleted) && 'kind' in entry && Boolean(entry.ownerId) &&
+    (entry.ownerId === user?.id || canManageAppearance(user?.role))
+
+  async function remove() {
+    if (!('kind' in entry) || !confirm(`Да изтрия ли „${entry.title}“?`)) return
+    setDeleting(true)
+    setError('')
+    try {
+      await api.deleteActivity(entry)
+      onDeleted?.()
+    } catch (reason) {
+      setError(errorText(reason))
+      setDeleting(false)
+    }
+  }
+
   const subtitle = 'publishedAt' in entry
     ? formatNewsDate(entry.publishedAt)
     : [activityDate(entry), entry.time].filter(Boolean).join(' · ')
@@ -209,5 +230,11 @@ export function ContentDetails({ entry, onClose }: { entry: Content; onClose: ()
     </dl>}
     <div className="chip-row">{school?.interests.filter((interest) => entry.interestIds.includes(interest.id))
       .map((interest) => <InterestChip key={interest.id} interest={interest} />)}</div>
+    {removable && <div className="detail-actions">
+      <button type="button" className="button button-outline button-small" disabled={deleting} onClick={() => void remove()}>
+        <Trash2 size={16} aria-hidden="true" />{deleting ? 'Изтриване…' : 'Изтрий'}
+      </button>
+    </div>}
+    {error && <ErrorState message={error} />}
   </Modal>
 }

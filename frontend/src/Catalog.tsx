@@ -1,10 +1,12 @@
-import { CalendarDays, ChevronDown, Filter, Newspaper, Search } from 'lucide-react'
+import { CalendarDays, Check, ChevronDown, Filter, Newspaper, Plus, Search } from 'lucide-react'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from './api'
 import {
-  containsTerms, formatNewsDate, matchesInterests, newestFirst, searchTerms, type ActivityKind, type Content, type News,
+  canPublish, containsTerms, formatNewsDate, matchesInterests, newestFirst, searchTerms,
+  type ActivityKind, type Content, type News,
 } from './model'
+import { PublishDialog } from './Publish'
 import { usePortal, useResource } from './state'
 import { ContentCard, ContentDetails, ErrorState, InterestIcon, Loading, PageHeading, StateMessage, TextLink, usefulTone } from './ui'
 
@@ -15,6 +17,8 @@ export function Catalog({ kind }: { kind: ActivityKind }) {
   const [query, setQuery] = useState(() => params.get('q') ?? '')
   const [subject, setSubject] = useState('')
   const [personal, setPersonal] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [saved, setSaved] = useState('')
   const result = useResource(kind, (signal) => api.activities(kind, signal))
   const terms = searchTerms(query)
   const interestIds = user?.interestIds ?? []
@@ -39,7 +43,11 @@ export function Catalog({ kind }: { kind: ActivityKind }) {
     <PageHeading title={kind === 'event' ? 'Разглеждане на събития' : 'Извънкласни дейности'}
       description={kind === 'event'
         ? 'Намери предстоящи работилници, изложби и състезания.'
-        : 'Намери клуб или занимание по предметите и темите, които харесваш.'} />
+        : 'Намери клуб или занимание по предметите и темите, които харесваш.'}
+      actions={canPublish(user?.role) && <button type="button" className="button button-primary" onClick={() => setAdding(true)}>
+        <Plus size={17} aria-hidden="true" />{kind === 'event' ? 'Добави събитие' : 'Добави школа'}
+      </button>} />
+    {saved && <p className="success-text publish-saved" role="status"><Check size={16} aria-hidden="true" />{saved}</p>}
     <div className="panel filter-bar">
       <label className="search-field">
         <Search size={19} aria-hidden="true" />
@@ -78,7 +86,10 @@ export function Catalog({ kind }: { kind: ActivityKind }) {
           : <StateMessage title="Няма съвпадения" description="Промени търсенето или избери друг предмет." />}
       </div>}
     </>}
-    {detail && <ContentDetails entry={detail} onClose={() => setDetail(undefined)} />}
+    {detail && <ContentDetails entry={detail} onClose={() => setDetail(undefined)}
+      onDeleted={() => { setDetail(undefined); setSaved(kind === 'event' ? 'Събитието е изтрито.' : 'Школата е изтрита.'); result.retry() }} />}
+    {adding && <PublishDialog kind={kind} onClose={() => setAdding(false)}
+      onSaved={() => { setSaved(kind === 'event' ? 'Събитието е публикувано.' : 'Школата е публикувана.'); result.retry() }} />}
   </>
 }
 
