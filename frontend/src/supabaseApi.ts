@@ -5,10 +5,10 @@
 
 import { createClient, type AuthError, type User as AuthUser } from '@supabase/supabase-js'
 import {
-  addDays, bells, canManageAppearance, containsTerms, palettes, schoolToday, schoolZone, searchTerms, sortLessons, weekday,
+  addDays, bells, randomId, canManageAppearance, containsTerms, palettes, schoolToday, schoolZone, searchTerms, sortLessons, weekday,
   type Accent, type Activity, type ActivityKind, type ActivitySession, type ClubDraft, type Credentials, type EventDraft,
   type Lesson, type News, type Person, type PersonKind, type Photo, type Preferences, type Registration, type RequestStatus,
-  type Role, type RoleRequest, type Room, type School, type SubjectColors, type User,
+  type Role, type RoleRequest, type Room, type School, type SchoolOption, type SubjectColors, type User,
 } from './model'
 
 const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ?? ''
@@ -319,11 +319,12 @@ interface ClubRow {
   subjects: { subject_id: number; subject_name: string; description: string | null; images: ImageRow } | null
   persons: Name
   periods: { day_of_week: number; period_number: number; rooms: { name: string } | null }[]
+  club_interests: { interest_id: number }[]
 }
 
 const clubColumns =
   'group_id, teacher_id, subjects!inner(subject_id, subject_name, extracurricular, description, images(url, alt_text)), ' +
-  'persons(first_name, last_name), periods(day_of_week, period_number, rooms(name))'
+  'persons(first_name, last_name), periods(day_of_week, period_number, rooms(name)), club_interests(interest_id)'
 
 // Качва снимката в bucket "photos" и връща публичния ѝ URL
 async function uploadPhoto(photo: Photo | undefined): Promise<{ url: string | null; alt: string | null }> {
@@ -331,7 +332,7 @@ async function uploadPhoto(photo: Photo | undefined): Promise<{ url: string | nu
   const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[photo.file.type]
   if (!extension) throw new Error('Снимката трябва да е JPG, PNG или WEBP.')
   if (photo.file.size > 5 * 1024 * 1024) throw new Error('Снимката трябва да е до 5 MB.')
-  const path = `${crypto.randomUUID()}.${extension}`
+  const path = `${randomId()}.${extension}`
   const { error } = await db().storage.from('photos').upload(path, photo.file, { contentType: photo.file.type })
   if (error) {
     console.error(error)
@@ -373,9 +374,14 @@ function storedAccent(): Accent {
 
 export const supabaseApi = {
   async school(signal?: AbortSignal): Promise<School> {
+    // Училището на влезлия потребител; без вход - първото
+    const { data: { session } } = await db().auth.getSession()
+    const mine = session ? (await rows<{ persons: { school_id: number | null } | null }>(withSignal(db().from('users')
+      .select('persons(school_id)').eq('user_id', session.user.id), signal)))[0]?.persons?.school_id ?? null : null
+    const schoolQuery = db().from('schools').select('school_id, name')
     const [schools, interests, subjects] = await Promise.all([
-      rows<{ school_id: number; name: string }>(withSignal(db().from('schools')
-        .select('school_id, name').order('school_id').limit(1), signal)),
+      rows<{ school_id: number; name: string }>(withSignal(
+        (mine === null ? schoolQuery : schoolQuery.eq('school_id', mine)).order('school_id').limit(1), signal)),
       rows<{ interest_id: number; name: string }>(withSignal(db().from('interests')
         .select('interest_id, name').order('name'), signal)),
       rows<{ subject_id: number; subject_name: string }>(withSignal(db().from('subjects')
@@ -397,11 +403,38 @@ export const supabaseApi = {
     }
   },
 
+  // Всички училища с класовете им, за избора при регистрация (четат се и без вход)
+  async schools(signal?: AbortSignal): Promise<SchoolOption[]> {
+    const [schools, classes] = await Promise.all([
+      rows<{ school_id: number; name: string }>(withSignal(db().from('schools').select('school_id, name'), signal)),
+      rows<{ class_id: number; school_id: number; graduation_year: number; letter: string }>(withSignal(db().from('classes')
+        .select('class_id, school_id, graduation_year, letter')
+        .order('graduation_year', { ascending: false }).order('letter'), signal)),
+    ])
+    return schools
+      .map((school) => ({
+        id: String(school.school_id), name: school.name,
+        classes: classes.filter((entry) => entry.school_id === school.school_id)
+          .map((entry) => ({ id: String(entry.class_id), label: classLabel(entry) })),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'bg'))
+  },
+
   async session(_signal?: AbortSignal): Promise<User | null> {
     const profile = await currentProfile()
     // Акаунт без човек в базата: излизаме, за да може да се влезе с друг.
     if (!profile && (await db().auth.getSession()).data.session) await db().auth.signOut()
     return profile
+  },
+
+  // Supabase пази един вход за всички раздели на браузъра. Ако в друг раздел се влезе
+  // с друг акаунт, заявките оттук тръгват като него, затова страницата трябва да разбере.
+  onSessionChange(callback: () => void): () => void {
+    const { data } = db().auth.onAuthStateChange((event) => {
+      // setTimeout: Supabase не позволява нови заявки вътре в този callback
+      if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') setTimeout(callback, 0)
+    })
+    return () => data.subscription.unsubscribe()
   },
 
   async login({ email, password }: Credentials): Promise<User> {
@@ -417,7 +450,7 @@ export const supabaseApi = {
     // (тригерът не може, защото при грешка базата отменя и записа на опита).
     if (accountType === 'admin_teacher') {
       const { data: check, error: checkError } = await db().rpc('check_registration_code', {
-        p_email: fields.email, p_code: fields.adminCode,
+        p_email: fields.email, p_code: fields.adminCode, p_school_id: Number(fields.schoolId),
       })
       if (checkError) {
         console.error(checkError)
@@ -427,7 +460,7 @@ export const supabaseApi = {
       if (!valid) {
         throw new Error(left <= 0
           ? 'Регистрацията е отказана: 5 грешни опита с кода. Свържи се с администратора.'
-          : `Грешен код от администратора. ${left === 1 ? 'Остава 1 опит.' : `Остават ${left} опита.`}`)
+          : `Грешна админ парола за това училище. ${left === 1 ? 'Остава 1 опит.' : `Остават ${left} опита.`}`)
       }
     }
 
@@ -440,6 +473,7 @@ export const supabaseApi = {
         data: {
           name: fields.name,
           account_type: accountType,
+          school_id: fields.schoolId,
           ...(accountType === 'student'
             ? { class_id: fields.classId }
             : { homeroom_class_id: fields.classId || null }),
@@ -451,7 +485,7 @@ export const supabaseApi = {
       // Тригерът отказа (напр. кодът току-що е използван от друг): Supabase връща обща грешка
       if (accountType === 'admin_teacher' && (error.status ?? 0) >= 500) {
         console.error(error)
-        throw new Error('Кодът от администратора не беше приет. Провери го или поискай нов.')
+        throw new Error('Админ паролата не беше приета. Провери я или поискай нова.')
       }
       throw authError(error)
     }
@@ -651,7 +685,8 @@ export const supabaseApi = {
         recurrence: unique(periods.map((entry) => weekdayNames[entry.day_of_week])).join(', '),
         time: periods[0] ? bell(periods[0].period_number)[0] : '',
         location: periods[0]?.rooms?.name ?? '', contact: fullName(club.persons),
-        interestIds: [], subjectIds: club.subjects ? [String(club.subjects.subject_id)] : [],
+        interestIds: club.club_interests.map((tag) => String(tag.interest_id)),
+        subjectIds: club.subjects ? [String(club.subjects.subject_id)] : [],
       }
     })
   },
@@ -702,6 +737,7 @@ export const supabaseApi = {
       p_name: draft.name, p_description: draft.description,
       p_room_id: draft.roomId ? Number(draft.roomId) : null,
       p_image_url: photo.url, p_image_alt: photo.alt, p_slots: draft.slots,
+      p_interest_ids: draft.interestIds.map(Number),
     })
     if (error) throw publishError(error)
   },

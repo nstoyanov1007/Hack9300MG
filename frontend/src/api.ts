@@ -1,12 +1,12 @@
 import {
   classLessons, demoActivities, demoCreateClub, demoCreateEvent, demoDecideRoleRequest, demoDeleteActivity,
   demoEnrolledActivities, demoLogin, demoLogout, demoNews, demoPeople, demoPersonLessons, demoPreferences, demoRegister,
-  demoRoleRequests, demoRooms, demoSchool, demoSession, demoSetSubjectColor, demoSubjectColors, demoTeachingSchedule,
+  demoRoleRequests, demoRooms, demoSchool, demoSchools, demoSession, demoSessionKey, demoSetSubjectColor, demoSubjectColors, demoTeachingSchedule,
   demoUpdateAccent,
 } from './demo'
 import type {
   Accent, Activity, ActivityKind, ActivitySession, ClubDraft, Credentials, EventDraft, Lesson, News, Person,
-  PersonKind, Preferences, Registration, RoleRequest, Room, School, SubjectColors, User,
+  PersonKind, Preferences, Registration, RoleRequest, Room, School, SchoolOption, SubjectColors, User,
 } from './model'
 import { isSupabase, supabaseApi } from './supabaseApi'
 
@@ -48,6 +48,9 @@ const restApi = {
   async school(signal?: AbortSignal): Promise<School> {
     return isDemo ? demoSchool() : request('/school', { signal })
   },
+  async schools(signal?: AbortSignal): Promise<SchoolOption[]> {
+    return isDemo ? demoSchools() : request('/schools', { signal })
+  },
   async session(signal?: AbortSignal): Promise<User | null> {
     if (isDemo) return demoSession()
     try {
@@ -71,6 +74,13 @@ const restApi = {
   },
   async logout(): Promise<void> {
     return isDemo ? demoLogout() : request('/auth/logout', { method: 'POST' })
+  },
+  // Вход/изход в друг раздел на браузъра. Връща функция, която спира следенето.
+  onSessionChange(callback: () => void): () => void {
+    if (!isDemo) return () => {}
+    const listener = (event: StorageEvent) => { if (event.key === demoSessionKey) callback() }
+    window.addEventListener('storage', listener)
+    return () => window.removeEventListener('storage', listener)
   },
   async roleRequests(signal?: AbortSignal): Promise<RoleRequest[]> {
     return isDemo ? demoRoleRequests() : request('/admin/role-requests', { signal })
@@ -154,5 +164,7 @@ export function errorText(error: unknown): string {
     return error.message
   }
   if (error instanceof Error && error.message === 'Имейлът или паролата са неправилни.') return error.message
+  // Истинската причина остава в конзолата (F12), за да може да се намери
+  console.error(error)
   return 'Възникна грешка при връзката. Опитай отново.'
 }

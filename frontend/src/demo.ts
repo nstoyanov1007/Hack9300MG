@@ -1,8 +1,8 @@
 import {
-  addDays, bells, canManageAppearance, canPublish, containsTerms, schoolToday, searchTerms, sortLessons, weekday, weekdayLabels,
+  addDays, bells, canManageAppearance, canPublish, randomId, containsTerms, schoolToday, searchTerms, sortLessons, weekday, weekdayLabels,
   type Accent, type Activity, type ActivityKind, type ActivitySession, type ClubDraft, type Credentials, type EventDraft,
   type Lesson, type News, type Person, type PersonKind, type Photo, type Preferences, type Registration, type Role,
-  type RoleRequest, type Room, type School, type SubjectColors, type User,
+  type RoleRequest, type Room, type School, type SchoolOption, type SubjectColors, type User,
 } from './model'
 
 const classes = Array.from({ length: 12 }, (_, index) => index + 1).flatMap((grade) => [
@@ -99,7 +99,13 @@ export function demoSchool(): School {
   }
 }
 
+// В демо режима има само едно училище
+export function demoSchools(): SchoolOption[] {
+  return [{ id: 'demo', name: 'Демо училище', classes }]
+}
+
 export const demoAccentKey = key('accent')
+export const demoSessionKey = key('session')
 
 export function classLessons(classId: string, from: string, to: string): Lesson[] {
   const classIndex = classes.findIndex((entry) => entry.id === classId)
@@ -278,7 +284,7 @@ export async function demoCreateEvent(draft: EventDraft): Promise<void> {
   const user = demoPublisher()
   const image = await photoUrl(draft.photo)
   saveAdded({
-    id: `event-${crypto.randomUUID()}`, kind: 'event', title: draft.title,
+    id: `event-${randomId()}`, kind: 'event', title: draft.title,
     summary: draft.description.split(/(?<=[.!?])\s/)[0] ?? '', description: draft.description,
     image, imageAlt: draft.photo?.alt, date: draft.date, time: draft.time,
     location: draft.roomId, contact: user.name, ownerId: user.id,
@@ -292,11 +298,11 @@ export async function demoCreateClub(draft: ClubDraft): Promise<void> {
   const slots = [...draft.slots].sort((a, b) => a.day - b.day || a.period - b.period)
   const days = [...new Set(slots.map((slot) => weekdayLabels[slot.day].toLocaleLowerCase('bg-BG')))]
   saveAdded({
-    id: `club-${crypto.randomUUID()}`, kind: 'club', title: draft.name,
+    id: `club-${randomId()}`, kind: 'club', title: draft.name,
     summary: draft.description.split(/(?<=[.!?])\s/)[0] || `Извънкласни занимания по ${draft.name.toLocaleLowerCase('bg-BG')}.`,
     description: draft.description, image, imageAlt: draft.photo?.alt,
     recurrence: 'Всеки ' + days.join(', '), time: bells[slots[0].period]?.[0] ?? '',
-    location: draft.roomId, contact: user.name, ownerId: user.id, interestIds: [], subjectIds: [],
+    location: draft.roomId, contact: user.name, ownerId: user.id, interestIds: draft.interestIds, subjectIds: [],
   })
 }
 
@@ -381,7 +387,7 @@ export async function demoLogin({ email, password }: Credentials): Promise<User>
 
 export async function demoRegister(fields: Registration): Promise<User> {
   if (fields.accountType === 'admin_teacher') {
-    throw new Error('Кодовете от администратора работят само с базата данни, не в демо режим.')
+    throw new Error('Админ паролите работят само с базата данни, не в демо режим.')
   }
   const accounts = demoAccounts()
   if (Object.values(demoProfiles).some((entry) => entry.email === fields.email) ||
@@ -393,7 +399,7 @@ export async function demoRegister(fields: Registration): Promise<User> {
   const teacher = fields.accountType === 'teacher'
   // Учителят чака одобрение: без роля, а заявката е в самия профил
   const user: User = {
-    id: crypto.randomUUID(), name: fields.name, email: fields.email,
+    id: randomId(), name: fields.name, email: fields.email,
     classId: teacher ? null : fields.classId, interestIds: [],
     role: teacher ? 'guest' : 'student', request: teacher ? 'pending' : undefined,
   }

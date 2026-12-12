@@ -3,8 +3,8 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, errorText, isDemo } from './api'
 import { demoSignInAs } from './demo'
-import { accountTypeLabels, hasTeachingSchedule, roleLabels, type AccountType, type Registration, type Role } from './model'
-import { usePortal } from './state'
+import { accountTypeLabels, hasTeachingSchedule, roleLabels, type AccountType, type Registration, type Role, type SchoolOption } from './model'
+import { usePortal, useResource } from './state'
 import { NoticeError } from './supabaseApi'
 import { ErrorState, NoticeState } from './ui'
 import { passwordRequirements, validateLogin, validateRegistration, type AuthErrors } from './validation'
@@ -17,7 +17,7 @@ const demoRoles = [
 ] as const
 
 export function Auth({ signup = false }: { signup?: boolean }) {
-  const { school, user, mode, setMode, setUser } = usePortal()
+  const { user, mode, setMode, setUser } = usePortal()
   const navigate = useNavigate()
   const [errors, setErrors] = useState<AuthErrors>({})
   const [error, setError] = useState('')
@@ -26,7 +26,15 @@ export function Auth({ signup = false }: { signup?: boolean }) {
   const [showPasswords, setShowPasswords] = useState(false)
   const [accountType, setAccountType] = useState<AccountType>('student')
   const [homeroom, setHomeroom] = useState(false)
-  const showClass = accountType === 'student' || homeroom
+  const schools = useResource(signup ? 'schools' : 'no-schools',
+    (signal) => signup ? api.schools(signal) : Promise.resolve<SchoolOption[]>([]))
+  const schoolList = schools.value ?? []
+  const [pickedSchool, setPickedSchool] = useState('')
+  // Само едно училище (демо режим): избрано е направо
+  const schoolId = pickedSchool || (schoolList.length === 1 ? schoolList[0].id : '')
+  const classes = schoolList.find((entry) => entry.id === schoolId)?.classes ?? []
+  const wantsClass = accountType === 'student' || homeroom
+  const showClass = wantsClass && classes.length > 0
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -38,11 +46,12 @@ export function Auth({ signup = false }: { signup?: boolean }) {
       email: String(form.get('email') ?? '').trim().toLowerCase(),
       password: String(form.get('password') ?? ''),
       accountType,
+      schoolId,
       classId: showClass ? String(form.get('classId') ?? '') : '',
       adminCode: accountType === 'admin_teacher' ? String(form.get('adminCode') ?? '').trim() : '',
     }
     const violations = signup
-      ? validateRegistration(fields, String(form.get('confirmation') ?? ''), school?.classes.map((entry) => entry.id) ?? [], homeroom)
+      ? validateRegistration(fields, String(form.get('confirmation') ?? ''), schoolList, homeroom)
       : validateLogin(fields)
     setErrors(violations)
     setError('')
@@ -107,7 +116,7 @@ export function Auth({ signup = false }: { signup?: boolean }) {
         <p className="auth-instruction">{!signup ? 'Влез с имейла и паролата си.'
           : accountType === 'student' ? 'Избери клас, за да заредим учебната ти програма.'
           : accountType === 'teacher' ? 'Администратор ще одобри профила ти на учител. Дотогава можеш да разглеждаш събития и новини.'
-          : 'Въведи кода, който получи от администратора.'}</p>
+          : 'Избери училището си и въведи неговата админ парола.'}</p>
         <form className="auth-form" noValidate onSubmit={(event) => void submit(event)}>
           {signup && <fieldset className="auth-field auth-account-type">
             <legend>Аз съм</legend>
@@ -118,6 +127,18 @@ export function Auth({ signup = false }: { signup?: boolean }) {
               ))}
             </div>
           </fieldset>}
+          {signup && <div className="auth-field">
+            <label htmlFor="auth-school">Училище</label>
+            <select id="auth-school" name="schoolId" value={schoolId} required disabled={pending || !schools.value}
+              onChange={(event) => { setPickedSchool(event.target.value); setErrors({ ...errors, schoolId: undefined, classId: undefined }) }}
+              {...fieldAttributes('schoolId')}>
+              <option value="" disabled>{schools.loading ? 'Зареждане…' : 'Избери училище'}</option>
+              {schoolList.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+            </select>
+            {fieldError('schoolId')}
+            {schools.error && <p className="field-error">Училищата не се заредиха.{' '}
+              <button type="button" className="text-link" onClick={schools.retry}>Опитай пак</button></p>}
+          </div>}
           {signup && <div className="auth-field">
             <label htmlFor="auth-name">Име и фамилия</label>
             <input id="auth-name" name="name" autoComplete="name" placeholder="Например Алекс Михайлов" maxLength={80}
@@ -152,7 +173,7 @@ export function Auth({ signup = false }: { signup?: boolean }) {
               {fieldError('confirmation')}
             </div>
             {accountType === 'admin_teacher' && <div className="auth-field">
-              <label htmlFor="auth-admin-code">Код от администратора</label>
+              <label htmlFor="auth-admin-code">Админ парола на училището</label>
               <input id="auth-admin-code" name="adminCode" autoComplete="off" spellCheck={false}
                 placeholder="XXXX-XXXX-XXXX" maxLength={40} required {...fieldAttributes('adminCode')} />
               {fieldError('adminCode')}
@@ -164,12 +185,16 @@ export function Auth({ signup = false }: { signup?: boolean }) {
             </label>}
             {showClass && <div className="auth-field">
               <label htmlFor="auth-class">{accountType === 'student' ? 'Клас' : 'Клас, на който съм класен ръководител'}</label>
-              <select id="auth-class" name="classId" defaultValue="" required {...fieldAttributes('classId')}>
+              {/* key: при смяна на училището изборът на клас започва отначало */}
+              <select key={schoolId} id="auth-class" name="classId" defaultValue="" required {...fieldAttributes('classId')}>
                 <option value="" disabled>Избери клас</option>
-                {school?.classes.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
+                {classes.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
               </select>
               {fieldError('classId')}
             </div>}
+            {wantsClass && schoolId && !classes.length && <p className="auth-hint">
+              Класовете на това училище още не са въведени. Регистрирай се без клас, а класът ще бъде добавен по-късно.
+            </p>}
           </>}
           {error && <ErrorState message={error} />}
           {notice && <NoticeState message={notice} />}
