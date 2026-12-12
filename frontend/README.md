@@ -33,7 +33,8 @@ npm run dev
 | `POST /auth/signup` | Приема `{name, email, password, classId}`, създава ученически профил, установява сесия и връща `User`. |
 | `POST /auth/logout` | Прекратява сесията. Връща HTTP 204. |
 | `PATCH /me/preferences` | Приема частично `{classId, interestIds}` и връща актуалния `User`. |
-| `GET /schedule?classId=…&from=…&to=…` | Връща `Lesson[]` за класа в посочения период, включително крайните дати. |
+| `GET /schedule?classId=…&from=…&to=…` | Връща `Lesson[]` за класа в посочения период, включително крайните дати. Включва всички групи, така че „група 1“ и „група 2“ може да са в един и същ час. |
+| `GET /me/schedule?from=…&to=…` | Връща `Lesson[]` с часовете на текущия ученик: само неговите групи, никога два часа едновременно. |
 | `GET /me/teaching-schedule?from=…&to=…` | Връща `Lesson[]` с часовете на текущия учител в периода. `classLabel` показва паралелката на всеки час. |
 | `GET /me/activities?from=…&to=…` | Връща `ActivitySession[]` с датите, часовете и местата на заниманията, в които текущият ученик е записан през периода. |
 | `GET /people?q=…&kind=all\|teacher\|student` | Връща `Person[]` от достъпните за текущия профил записи. |
