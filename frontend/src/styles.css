@@ -83,7 +83,19 @@
 
 * { box-sizing: border-box; }
 
+html, body { overscroll-behavior-y: none; }
+
 body { margin: 0; min-width: 320px; min-height: 100vh; }
+
+/* The sticky sidebar is one screen tall. Paint its column into the page background too,
+   so any edge the page shows past it (bounce, zoom, short pages) keeps the sidebar colour. */
+@media (min-width: 951px) {
+  :root:has(.portal-shell) {
+    background: linear-gradient(to right,
+      var(--sidebar-bg) calc(var(--sidebar-width) - 1px), var(--line) 0 var(--sidebar-width),
+      var(--background) 0);
+  }
+}
 
 button, input, select { font: inherit; color: inherit; }
 
@@ -220,6 +232,7 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
   min-height: 0;
   height: 100dvh;
   overflow: auto;
+  overscroll-behavior: contain;
   border-right: 1px solid var(--line);
   background: var(--sidebar-bg);
 }
@@ -1378,7 +1391,7 @@ body:has(.portal-modal[open]) { overflow: hidden; }
 .state-message strong { font-size: 13px; font-weight: 850; }
 .state-message p { margin-top: 3px; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .loading { min-height: 57px; color: var(--muted); font-size: 13px; font-weight: 750; }
-.loading svg { animation: spin .9s linear infinite; color: var(--accent-ink); }
+.loading svg { animation: spin 1.6s linear infinite; color: var(--accent-ink); }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .error-state {
@@ -1615,5 +1628,11 @@ body:has(.portal-modal[open]) { overflow: hidden; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+  *, *::before, *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+  }
+  /* A looping animation at .001ms flickers wildly, so the spinner keeps a calm, slow turn instead. */
+  .loading svg { animation-duration: 2.4s !important; animation-iteration-count: infinite !important; }
 }
