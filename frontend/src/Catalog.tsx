@@ -1,12 +1,14 @@
-import { CalendarDays, ChevronDown, Filter, Newspaper, Search } from 'lucide-react'
+import { CalendarDays, Check, ChevronDown, Filter, Newspaper, Plus, Search } from 'lucide-react'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from './api'
 import {
-  containsTerms, formatNewsDate, matchesInterests, newestFirst, searchTerms, type ActivityKind, type Content, type News,
+  canPublish, containsTerms, formatNewsDate, matchesInterests, newestFirst, searchTerms,
+  type ActivityKind, type Content, type Interest, type News,
 } from './model'
+import { PublishDialog } from './Publish'
 import { usePortal, useResource } from './state'
-import { ContentCard, ContentDetails, ErrorState, InterestIcon, Loading, PageHeading, StateMessage, TextLink, usefulTone } from './ui'
+import { ContentCard, ContentDetails, ErrorState, InterestIcon, interestLook, Loading, PageHeading, StateMessage, TextLink } from './ui'
 
 export function Catalog({ kind }: { kind: ActivityKind }) {
   const { school, user } = usePortal()
@@ -15,6 +17,8 @@ export function Catalog({ kind }: { kind: ActivityKind }) {
   const [query, setQuery] = useState(() => params.get('q') ?? '')
   const [subject, setSubject] = useState('')
   const [personal, setPersonal] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [saved, setSaved] = useState('')
   const result = useResource(kind, (signal) => api.activities(kind, signal))
   const terms = searchTerms(query)
   const interestIds = user?.interestIds ?? []
@@ -39,7 +43,11 @@ export function Catalog({ kind }: { kind: ActivityKind }) {
     <PageHeading title={kind === 'event' ? 'Разглеждане на събития' : 'Извънкласни дейности'}
       description={kind === 'event'
         ? 'Намери предстоящи работилници, изложби и състезания.'
-        : 'Намери клуб или занимание по предметите и темите, които харесваш.'} />
+        : 'Намери клуб или занимание по предметите и темите, които харесваш.'}
+      actions={canPublish(user?.role) && <button type="button" className="button button-primary" onClick={() => setAdding(true)}>
+        <Plus size={17} aria-hidden="true" />{kind === 'event' ? 'Добави събитие' : 'Добави школа'}
+      </button>} />
+    {saved && <p className="success-text publish-saved" role="status"><Check size={16} aria-hidden="true" />{saved}</p>}
     <div className="panel filter-bar">
       <label className="search-field">
         <Search size={19} aria-hidden="true" />
@@ -78,14 +86,17 @@ export function Catalog({ kind }: { kind: ActivityKind }) {
           : <StateMessage title="Няма съвпадения" description="Промени търсенето или избери друг предмет." />}
       </div>}
     </>}
-    {detail && <ContentDetails entry={detail} onClose={() => setDetail(undefined)} />}
+    {detail && <ContentDetails entry={detail} onClose={() => setDetail(undefined)}
+      onDeleted={() => { setDetail(undefined); setSaved(kind === 'event' ? 'Събитието е изтрито.' : 'Школата е изтрита.'); result.retry() }} />}
+    {adding && <PublishDialog kind={kind} onClose={() => setAdding(false)}
+      onSaved={() => { setSaved(kind === 'event' ? 'Събитието е публикувано.' : 'Школата е публикувана.'); result.retry() }} />}
   </>
 }
 
 function NewsRow({ entry, topic, featured, onOpen }: {
-  entry: News; topic?: string; featured: boolean; onOpen: () => void
+  entry: News; topic?: Interest; featured: boolean; onOpen: () => void
 }) {
-  const tone = usefulTone(entry.interestIds[0] ?? '')
+  const { tone } = interestLook(topic)
   const date = formatNewsDate(entry.publishedAt)
   return <article className={`news-row tone-${tone}${featured ? ' news-row-featured' : ''}`}>
     <time className="news-row-date" dateTime={entry.publishedAt} aria-label={date} title={date}>
@@ -93,14 +104,14 @@ function NewsRow({ entry, topic, featured, onOpen }: {
       <small>{formatNewsDate(entry.publishedAt, { month: 'long' }).slice(0, 3)}</small>
     </time>
     <div className="news-row-copy">
-      {topic && <p className="news-row-topic"><span aria-hidden="true" />{topic}</p>}
+      {topic && <p className="news-row-topic"><InterestIcon interest={topic} size={13} />{topic.label}</p>}
       <h2><button className="news-row-open" type="button" onClick={onOpen}>{entry.title}</button></h2>
       <p className="news-row-summary">{entry.summary}</p>
     </div>
     <div className="news-row-media">
       {entry.image
         ? <img src={entry.image} alt={entry.imageAlt ?? ''} loading={featured ? 'eager' : 'lazy'} decoding="async" />
-        : <InterestIcon id={tone} size={36} />}
+        : <InterestIcon interest={topic} size={36} />}
     </div>
   </article>
 }
@@ -109,7 +120,7 @@ export function NewsFeed({ entries, onOpen }: { entries: News[]; onOpen: (entry:
   const { school } = usePortal()
   return <ol className="news-feed">
     {entries.map((entry, index) => <li key={entry.id}><NewsRow entry={entry}
-      topic={school?.interests.find((topic) => topic.id === entry.interestIds[0])?.label}
+      topic={school?.interests.find((topic) => topic.id === entry.interestIds[0])}
       featured={index === 0} onOpen={() => onOpen(entry)} /></li>)}
   </ol>
 }

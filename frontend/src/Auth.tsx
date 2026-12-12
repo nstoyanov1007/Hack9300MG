@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, errorText, isDemo } from './api'
 import { demoSignInAs } from './demo'
-import { hasTeachingSchedule, roleLabels, type Registration, type Role } from './model'
+import { accountTypeLabels, hasTeachingSchedule, roleLabels, type AccountType, type Registration, type Role } from './model'
 import { usePortal } from './state'
 import { NoticeError } from './supabaseApi'
 import { Notifications } from './Notifications'
@@ -27,6 +27,9 @@ export function Auth({ signup = false }: { signup?: boolean }) {
   const [askPush, setAskPush] = useState(false)
   const [pendingEmail, setPendingEmail] = useState('')
   const [showPasswords, setShowPasswords] = useState(false)
+  const [accountType, setAccountType] = useState<AccountType>('student')
+  const [homeroom, setHomeroom] = useState(false)
+  const showClass = accountType === 'student' || homeroom
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -37,10 +40,12 @@ export function Auth({ signup = false }: { signup?: boolean }) {
       name: String(form.get('name') ?? '').trim().replace(/\s+/g, ' '),
       email: String(form.get('email') ?? '').trim().toLowerCase(),
       password: String(form.get('password') ?? ''),
-      classId: String(form.get('classId') ?? ''),
+      accountType,
+      classId: showClass ? String(form.get('classId') ?? '') : '',
+      adminCode: accountType === 'admin_teacher' ? String(form.get('adminCode') ?? '').trim() : '',
     }
     const violations = signup
-      ? validateRegistration(fields, String(form.get('confirmation') ?? ''), school?.classes.map((entry) => entry.id) ?? [])
+      ? validateRegistration(fields, String(form.get('confirmation') ?? ''), school?.classes.map((entry) => entry.id) ?? [], homeroom)
       : validateLogin(fields)
     setErrors(violations)
     setError('')
@@ -72,7 +77,7 @@ export function Auth({ signup = false }: { signup?: boolean }) {
     }
   }
 
-  function tryDemo(role: Role) {
+  function tryDemo(role: Exclude<Role, 'guest'>) {
     try {
       setUser(demoSignInAs(role))
       const destination = role === 'admin' ? '/administracia' : hasTeachingSchedule(role) ? '/programa' : '/'
@@ -93,7 +98,7 @@ export function Auth({ signup = false }: { signup?: boolean }) {
   return <main className="auth-page">
     {askPush && <Notifications pendingEmail={pendingEmail} onDone={() => {
       setAskPush(false)
-      if (!notice) navigate('/interesi', { replace: true })
+      if (!notice) navigate(user?.role === 'guest' ? '/' : '/interesi', { replace: true })
     }} />}
     <aside className="auth-visual">
       <div className="auth-brand"><span className="brand-mark"><BookOpen size={23} /></span><strong>Училищен портал</strong></div>
@@ -111,8 +116,20 @@ export function Auth({ signup = false }: { signup?: boolean }) {
       <div className="auth-content">
         <div className="auth-mobile-brand"><span className="brand-mark"><BookOpen size={21} /></span><strong>Училищен портал</strong></div>
         <h1>{signup ? 'Създай профил' : 'Вход в портала'}</h1>
-        <p className="auth-instruction">{signup ? 'Избери клас, за да заредим учебната ти програма.' : 'Влез с имейла и паролата си.'}</p>
+        <p className="auth-instruction">{!signup ? 'Влез с имейла и паролата си.'
+          : accountType === 'student' ? 'Избери клас, за да заредим учебната ти програма.'
+          : accountType === 'teacher' ? 'Администратор ще одобри профила ти на учител. Дотогава можеш да разглеждаш събития и новини.'
+          : 'Въведи кода, който получи от администратора.'}</p>
         <form className="auth-form" noValidate onSubmit={(event) => void submit(event)}>
+          {signup && <fieldset className="auth-field auth-account-type">
+            <legend>Аз съм</legend>
+            <div className="segmented">
+              {(Object.keys(accountTypeLabels) as AccountType[]).map((type) => (
+                <button key={type} type="button" aria-pressed={accountType === type} disabled={pending}
+                  onClick={() => { setAccountType(type); setErrors({}) }}>{accountTypeLabels[type]}</button>
+              ))}
+            </div>
+          </fieldset>}
           {signup && <div className="auth-field">
             <label htmlFor="auth-name">Име и фамилия</label>
             <input id="auth-name" name="name" autoComplete="name" placeholder="Например Алекс Михайлов" maxLength={80}
@@ -146,14 +163,25 @@ export function Auth({ signup = false }: { signup?: boolean }) {
                 required {...fieldAttributes('confirmation')} />
               {fieldError('confirmation')}
             </div>
-            <div className="auth-field">
-              <label htmlFor="auth-class">Клас</label>
+            {accountType === 'admin_teacher' && <div className="auth-field">
+              <label htmlFor="auth-admin-code">Код от администратора</label>
+              <input id="auth-admin-code" name="adminCode" autoComplete="off" spellCheck={false}
+                placeholder="XXXX-XXXX-XXXX" maxLength={40} required {...fieldAttributes('adminCode')} />
+              {fieldError('adminCode')}
+            </div>}
+            {accountType !== 'student' && <label className="auth-check">
+              <input type="checkbox" checked={homeroom} disabled={pending}
+                onChange={(event) => setHomeroom(event.target.checked)} />
+              Класен ръководител съм
+            </label>}
+            {showClass && <div className="auth-field">
+              <label htmlFor="auth-class">{accountType === 'student' ? 'Клас' : 'Клас, на който съм класен ръководител'}</label>
               <select id="auth-class" name="classId" defaultValue="" required {...fieldAttributes('classId')}>
                 <option value="" disabled>Избери клас</option>
                 {school?.classes.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
               </select>
               {fieldError('classId')}
-            </div>
+            </div>}
           </>}
           {error && <ErrorState message={error} />}
           {notice && <NoticeState message={notice} />}

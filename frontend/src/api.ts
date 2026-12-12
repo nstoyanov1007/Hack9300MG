@@ -1,10 +1,12 @@
 import {
-  classLessons, demoActivities, demoEnrolledActivities, demoLogin, demoLogout, demoNews, demoPeople,
-  demoPersonLessons, demoPreferences, demoRegister, demoSchool, demoSession, demoTeachingSchedule, demoUpdateAccent,
+  classLessons, demoActivities, demoCreateClub, demoCreateEvent, demoDecideRoleRequest, demoDeleteActivity,
+  demoEnrolledActivities, demoLogin, demoLogout, demoNews, demoPeople, demoPersonLessons, demoPreferences, demoRegister,
+  demoRoleRequests, demoRooms, demoSchool, demoSession, demoSetSubjectColor, demoSubjectColors, demoTeachingSchedule,
+  demoUpdateAccent,
 } from './demo'
 import type {
-  Accent, Activity, ActivityKind, ActivitySession, Credentials, Lesson, News, Person,
-  PersonKind, Preferences, Registration, School, User,
+  Accent, Activity, ActivityKind, ActivitySession, ClubDraft, Credentials, EventDraft, Lesson, News, Person,
+  PersonKind, Preferences, Registration, RoleRequest, Room, School, SubjectColors, User,
 } from './model'
 import { isSupabase, supabaseApi } from './supabaseApi'
 
@@ -70,6 +72,13 @@ const restApi = {
   async logout(): Promise<void> {
     return isDemo ? demoLogout() : request('/auth/logout', { method: 'POST' })
   },
+  async roleRequests(signal?: AbortSignal): Promise<RoleRequest[]> {
+    return isDemo ? demoRoleRequests() : request('/admin/role-requests', { signal })
+  },
+  async decideRoleRequest(id: string, approve: boolean): Promise<{ emailSent: boolean }> {
+    return isDemo ? demoDecideRoleRequest(id, approve)
+      : request(`/admin/role-requests/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ approve }) })
+  },
   async preferences(changes: Preferences): Promise<User> {
     return isDemo ? demoPreferences(changes) : request('/me/preferences', { method: 'PATCH', body: JSON.stringify(changes) })
   },
@@ -111,6 +120,28 @@ const restApi = {
   },
   async activities(kind: ActivityKind, signal?: AbortSignal): Promise<Activity[]> {
     return isDemo ? demoActivities(kind) : request('/activities' + query({ kind }), { signal })
+  },
+  async subjectColors(userId: string, signal?: AbortSignal): Promise<SubjectColors> {
+    return isDemo ? demoSubjectColors(userId) : request('/me/subject-colors', { signal })
+  },
+  async setSubjectColor(subjectId: string, color: string | null): Promise<void> {
+    return isDemo ? demoSetSubjectColor(subjectId, color)
+      : request(`/me/subject-colors/${encodeURIComponent(subjectId)}`, { method: color ? 'PUT' : 'DELETE',
+        body: color ? JSON.stringify({ color }) : undefined })
+  },
+  async rooms(signal?: AbortSignal): Promise<Room[]> {
+    return isDemo ? demoRooms() : request('/rooms', { signal })
+  },
+  async createEvent(draft: EventDraft): Promise<void> {
+    if (isDemo) return demoCreateEvent(draft)
+    throw new Error('Добавянето на събития работи с Supabase или в демо режим.')
+  },
+  async createClub(draft: ClubDraft): Promise<void> {
+    if (isDemo) return demoCreateClub(draft)
+    throw new Error('Добавянето на школи работи с Supabase или в демо режим.')
+  },
+  async deleteActivity(activity: Activity): Promise<void> {
+    return isDemo ? demoDeleteActivity(activity) : request(`/activities/${encodeURIComponent(activity.id)}`, { method: 'DELETE' })
   },
 }
 

@@ -8,7 +8,8 @@ export const palettes = {
 
 export type Accent = keyof typeof palettes
 export type Mode = 'light' | 'dark'
-export type Role = 'student' | 'teacher' | 'admin' | 'teacher_admin'
+// guest: профил без роля, напр. учител, чиято заявка още чака одобрение
+export type Role = 'student' | 'teacher' | 'admin' | 'teacher_admin' | 'guest'
 export type ActivityKind = 'event' | 'club'
 export type PersonKind = 'teacher' | 'student'
 
@@ -17,10 +18,52 @@ export const roleLabels: Record<Role, string> = {
   teacher: 'Учител',
   admin: 'Администратор',
   teacher_admin: 'Учител-администратор',
+  guest: 'Без роля',
 }
+
+// "Аз съм: Ученик / Учител / Админ-учител" във формата за регистрация
+export type AccountType = 'student' | 'teacher' | 'admin_teacher'
+
+export const accountTypeLabels: Record<AccountType, string> = {
+  student: 'Ученик',
+  teacher: 'Учител',
+  admin_teacher: 'Админ-учител',
+}
+
+export type RequestStatus = 'pending' | 'approved' | 'rejected'
+
+// Заявка на учител, която админът одобрява или отказва
+export interface RoleRequest {
+  id: string
+  name: string
+  email: string
+  classLabel?: string
+  createdAt: string
+}
+
+// Профил без роля вижда само началото, събитията, новините и личните страници.
+export const guestPaths = ['/', '/sabitia', '/novini', '/interesi', '/za-men']
 
 export function hasTeachingSchedule(role: Role | undefined): boolean {
   return role === 'teacher' || role === 'teacher_admin'
+}
+
+// Кой добавя събития и школи (базата проверява същото в create_event / create_club)
+export function canPublish(role: Role | undefined): boolean {
+  return role === 'teacher' || role === 'teacher_admin' || role === 'admin'
+}
+
+// Часовете на звънеца. Базата пази само номера на часа. 9. и 10. са за школите следобед.
+export const bells: Record<number, [string, string]> = {
+  0: ['07:10', '07:55'], // нулев час
+  1: ['08:00', '08:45'], 2: ['08:55', '09:40'], 3: ['09:50', '10:35'], 4: ['10:55', '11:40'],
+  5: ['11:50', '12:35'], 6: ['12:45', '13:30'], 7: ['13:40', '14:25'], 8: ['14:35', '15:20'],
+  9: ['15:30', '16:15'], 10: ['16:25', '17:10'],
+}
+
+// day: 1 = понеделник ... 7 = неделя (както в базата)
+export const weekdayLabels: Record<number, string> = {
+  1: 'Понеделник', 2: 'Вторник', 3: 'Сряда', 4: 'Четвъртък', 5: 'Петък', 6: 'Събота', 7: 'Неделя',
 }
 
 export function canManageAppearance(role: Role | undefined): boolean {
@@ -59,6 +102,8 @@ export interface User {
   role: Role
   classId: string | null
   interestIds: string[]
+  // Последната заявка за роля "учител" (само за профили без роля)
+  request?: RequestStatus
 }
 
 export type Preferences = Partial<Pick<User, 'classId' | 'interestIds'>>
@@ -107,6 +152,46 @@ export interface Activity extends Entry {
   recurrence?: string
   location: string
   contact: string
+  // person id на организатора (събитие) или учителя (школа): той може да го изтрие
+  ownerId?: string
+}
+
+// Цветовете, които ученикът е избрал за предметите: subjectId -> '#RRGGBB'
+export type SubjectColors = Record<string, string>
+
+export const subjectColorPresets = [
+  '#FF513D', '#FF8A3D', '#FFC83D', '#78ED2F', '#2FBF71', '#1FB5A8',
+  '#3DB7FF', '#4979EA', '#7C5CFF', '#CC95FC', '#FF6FB5', '#8D6E63',
+]
+
+export interface Room {
+  id: string
+  label: string
+}
+
+export interface Photo {
+  file: File
+  alt: string
+}
+
+export interface EventDraft {
+  title: string
+  description: string
+  date: string // 2026-12-20
+  time: string // 14:30
+  durationMinutes: number
+  roomId: string
+  interestIds: string[]
+  subjectIds: string[]
+  photo?: Photo
+}
+
+export interface ClubDraft {
+  name: string
+  description: string
+  roomId: string
+  slots: { day: number; period: number }[]
+  photo?: Photo
 }
 
 export interface ActivitySession {
@@ -128,7 +213,10 @@ export interface Credentials {
 
 export interface Registration extends Credentials {
   name: string
+  accountType: AccountType
+  // Ученик: своят клас. Учител: класът, на който е класен ръководител ('' = не е класен).
   classId: string
+  adminCode: string
 }
 
 export const schoolZone = 'Europe/Sofia'

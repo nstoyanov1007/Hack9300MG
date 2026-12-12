@@ -1,7 +1,8 @@
 import {
-  addDays, canManageAppearance, containsTerms, schoolToday, searchTerms, sortLessons, weekday,
-  type Accent, type Activity, type ActivityKind, type ActivitySession, type Credentials, type Lesson, type News,
-  type Person, type PersonKind, type Preferences, type Registration, type Role, type School, type User,
+  addDays, bells, canManageAppearance, canPublish, containsTerms, schoolToday, searchTerms, sortLessons, weekday, weekdayLabels,
+  type Accent, type Activity, type ActivityKind, type ActivitySession, type ClubDraft, type Credentials, type EventDraft,
+  type Lesson, type News, type Person, type PersonKind, type Photo, type Preferences, type Registration, type Role,
+  type RoleRequest, type Room, type School, type SubjectColors, type User,
 } from './model'
 
 const classes = Array.from({ length: 12 }, (_, index) => index + 1).flatMap((grade) => [
@@ -51,7 +52,7 @@ const interests = [
   { id: 'community', label: 'Доброволчество', description: 'Каузи и инициативи в училищната общност.' },
 ]
 
-const demoProfiles: Record<Role, User> = {
+const demoProfiles: Record<Exclude<Role, 'guest'>, User> = {
   student: {
     id: 'alex', name: 'Алекс Михайлов', email: 'alex@example.com', role: 'student',
     classId: 'class-10-a', interestIds: ['tech', 'science', 'art'],
@@ -238,7 +239,73 @@ export function demoActivities(kind: ActivityKind): Activity[] {
       recurrence: 'Всеки петък', time: '14:00', location: 'Кабинет 302', contact: 'Теодора Петрова',
       interestIds: ['languages'], subjectIds: ['english'] },
   ]
-  return entries.filter((entry) => entry.kind === kind)
+  return [...entries, ...readLocal<Activity[]>(addedKey, [])].filter((entry) => entry.kind === kind)
+}
+
+// Събития и школи, добавени от учители в демо режим (пазят се в браузъра)
+const addedKey = key('added-activities')
+
+export function demoRooms(): Room[] {
+  const names = [...new Set(subjects.flatMap((subject) => subject.rooms))]
+  return names.sort((a, b) => a.localeCompare(b, 'bg', { numeric: true })).map((name) => ({ id: name, label: name }))
+}
+
+function photoUrl(photo: Photo | undefined): Promise<string | undefined> {
+  if (!photo) return Promise.resolve(undefined)
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(new Error('Снимката не можа да се прочете.'))
+    reader.readAsDataURL(photo.file)
+  })
+}
+
+function saveAdded(activity: Activity) {
+  try {
+    localStorage.setItem(addedKey, JSON.stringify([...readLocal<Activity[]>(addedKey, []), activity]))
+  } catch {
+    throw new Error('Снимката е твърде голяма за демо режима. Опитай с по-малка.')
+  }
+}
+
+function demoPublisher(): User {
+  const user = demoSession()
+  if (!canPublish(user?.role)) throw new Error('Само учители могат да добавят събития и школи.')
+  return user!
+}
+
+export async function demoCreateEvent(draft: EventDraft): Promise<void> {
+  const user = demoPublisher()
+  const image = await photoUrl(draft.photo)
+  saveAdded({
+    id: `event-${crypto.randomUUID()}`, kind: 'event', title: draft.title,
+    summary: draft.description.split(/(?<=[.!?])\s/)[0] ?? '', description: draft.description,
+    image, imageAlt: draft.photo?.alt, date: draft.date, time: draft.time,
+    location: draft.roomId, contact: user.name, ownerId: user.id,
+    interestIds: draft.interestIds, subjectIds: draft.subjectIds,
+  })
+}
+
+export async function demoCreateClub(draft: ClubDraft): Promise<void> {
+  const user = demoPublisher()
+  const image = await photoUrl(draft.photo)
+  const slots = [...draft.slots].sort((a, b) => a.day - b.day || a.period - b.period)
+  const days = [...new Set(slots.map((slot) => weekdayLabels[slot.day].toLocaleLowerCase('bg-BG')))]
+  saveAdded({
+    id: `club-${crypto.randomUUID()}`, kind: 'club', title: draft.name,
+    summary: draft.description.split(/(?<=[.!?])\s/)[0] || `Извънкласни занимания по ${draft.name.toLocaleLowerCase('bg-BG')}.`,
+    description: draft.description, image, imageAlt: draft.photo?.alt,
+    recurrence: 'Всеки ' + days.join(', '), time: bells[slots[0].period]?.[0] ?? '',
+    location: draft.roomId, contact: user.name, ownerId: user.id, interestIds: [], subjectIds: [],
+  })
+}
+
+export function demoDeleteActivity(activity: Activity): void {
+  const user = demoSession()
+  if (!activity.ownerId || (activity.ownerId !== user?.id && !canManageAppearance(user?.role))) {
+    throw new Error('Можеш да триеш само своите събития и школи.')
+  }
+  localStorage.setItem(addedKey, JSON.stringify(readLocal<Activity[]>(addedKey, []).filter((entry) => entry.id !== activity.id)))
 }
 
 const studentEnrollments = [
@@ -288,7 +355,7 @@ export function demoSession(): User | null {
   return { ...user, ...readLocal<Preferences>(key(`preferences:${id}`), {}) }
 }
 
-export function demoSignInAs(role: Role): User {
+export function demoSignInAs(role: Exclude<Role, 'guest'>): User {
   localStorage.setItem(key('session'), JSON.stringify(demoProfiles[role].id))
   return demoSession()!
 }
@@ -313,6 +380,9 @@ export async function demoLogin({ email, password }: Credentials): Promise<User>
 }
 
 export async function demoRegister(fields: Registration): Promise<User> {
+  if (fields.accountType === 'admin_teacher') {
+    throw new Error('Кодовете от администратора работят само с базата данни, не в демо режим.')
+  }
   const accounts = demoAccounts()
   if (Object.values(demoProfiles).some((entry) => entry.email === fields.email) ||
       accounts.some((entry) => entry.user.email === fields.email)) {
@@ -320,9 +390,12 @@ export async function demoRegister(fields: Registration): Promise<User> {
   }
   const salt = crypto.getRandomValues(new Uint8Array(16))
   const verifier = await passwordVerifier(fields.password, salt)
+  const teacher = fields.accountType === 'teacher'
+  // Учителят чака одобрение: без роля, а заявката е в самия профил
   const user: User = {
     id: crypto.randomUUID(), name: fields.name, email: fields.email,
-    classId: fields.classId, interestIds: [], role: 'student',
+    classId: teacher ? null : fields.classId, interestIds: [],
+    role: teacher ? 'guest' : 'student', request: teacher ? 'pending' : undefined,
   }
   const latestAccounts = demoAccounts()
   if (latestAccounts.some((entry) => entry.user.email === fields.email)) {
@@ -331,6 +404,32 @@ export async function demoRegister(fields: Registration): Promise<User> {
   localStorage.setItem(key('accounts'), JSON.stringify([...latestAccounts, { user, salt: Array.from(salt), verifier }]))
   localStorage.setItem(key('session'), JSON.stringify(user.id))
   return user
+}
+
+export function demoRoleRequests(): RoleRequest[] {
+  return demoAccounts().filter(({ user }) => user.role === 'guest' && user.request === 'pending')
+    .map(({ user }) => ({ id: user.id, name: user.name, email: user.email, createdAt: new Date().toISOString() }))
+}
+
+export function demoDecideRoleRequest(id: string, approve: boolean): { emailSent: boolean } {
+  if (!canManageAppearance(demoSession()?.role)) throw new Error('Нямаш права да одобряваш заявки.')
+  const accounts = demoAccounts().map((account) => account.user.id !== id ? account : {
+    ...account,
+    user: { ...account.user, role: approve ? 'teacher' as const : 'guest' as const, request: approve ? 'approved' as const : 'rejected' as const },
+  })
+  localStorage.setItem(key('accounts'), JSON.stringify(accounts))
+  return { emailSent: false }
+}
+
+export function demoSubjectColors(userId: string): SubjectColors {
+  return readLocal<SubjectColors>(key(`subject-colors:${userId}`), {})
+}
+
+export function demoSetSubjectColor(subjectId: string, color: string | null): void {
+  const user = demoSession()
+  if (user?.role !== 'student') throw new Error('Само учениците избират цветове на предметите.')
+  const { [subjectId]: _old, ...rest } = demoSubjectColors(user.id)
+  localStorage.setItem(key(`subject-colors:${user.id}`), JSON.stringify(color ? { ...rest, [subjectId]: color } : rest))
 }
 
 export function demoLogout() {

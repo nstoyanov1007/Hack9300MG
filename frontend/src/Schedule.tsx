@@ -1,12 +1,13 @@
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, GraduationCap, MapPin, Sparkles } from 'lucide-react'
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, GraduationCap, MapPin, Palette, Sparkles } from 'lucide-react'
 import { useState, type CSSProperties } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
 import {
   addDays, capitalize, formatDay, hasTeachingSchedule, mondayOf, sortLessons,
-  type ActivitySession, type Lesson, type Mode,
+  type ActivitySession, type Lesson, type Mode, type SubjectColors,
 } from './model'
 import { usePortal, useResource } from './state'
+import { lessonColorStyle, SubjectColorPanel, useSubjectColors } from './SubjectColors'
 import { ErrorState, Loading, PageHeading, ScheduleTable, StateMessage } from './ui'
 
 // Timetable colours: same lightness and saturation, only the hue changes (OKLCH),
@@ -26,9 +27,9 @@ function timeRange({ startsAt, endsAt }: Pick<Lesson, 'startsAt' | 'endsAt'>): s
   return `${startsAt}–${endsAt}`
 }
 
-function WeekTable({ dates, today, lessons, activities, teaching, onDay }: {
+function WeekTable({ dates, today, lessons, activities, teaching, colors, onDay }: {
   dates: string[]; today: string; lessons: Lesson[]; activities: ActivitySession[];
-  teaching: boolean; onDay: (date: string) => void
+  teaching: boolean; colors: SubjectColors; onDay: (date: string) => void
 }) {
   const { mode } = usePortal()
   const colorIndex = subjectColorIndex(lessons)
@@ -46,8 +47,10 @@ function WeekTable({ dates, today, lessons, activities, teaching, onDay }: {
     byActivityTime.set(time, row)
   }
 
+  // Цветът, който ученикът е избрал, иначе цветът по подразбиране
   function cellColor(lesson: Lesson): CSSProperties {
-    return { '--lesson-color': timetableColor(colorIndex.get(lesson.subjectId) ?? 0, mode) } as CSSProperties
+    return lessonColorStyle(colors, lesson) ??
+      { '--lesson-color': timetableColor(colorIndex.get(lesson.subjectId) ?? 0, mode) } as CSSProperties
   }
 
   return <div className="week-scroll" role="region" aria-label="Седмична програма" tabIndex={0}>
@@ -157,6 +160,11 @@ export function Schedule() {
   const teachingView = mine && teaching
   const ready = mine ? teaching || Boolean(user?.classId) : Boolean(viewClassId)
   const showActivities = mine && student && includeActivities
+  // Само ученикът в своята програма избира цветове; другите изгледи са с цветовете по подразбиране
+  const subjectColors = useSubjectColors()
+  const ownColors = mine && student
+  const colors = ownColors ? subjectColors.colors : {}
+  const [editingColors, setEditingColors] = useState(false)
 
   const result = useResource(`schedule:${shown}:${user?.id}:${from}:${to}`, (signal) => {
     if (mine && user) return teaching ? api.teachingSchedule(user.id, from, to, signal) : api.mySchedule(user.id, from, to, signal)
@@ -193,6 +201,10 @@ export function Schedule() {
           <button className="button button-outline button-small" onClick={() => setSelectedDate(today)}>Днес</button>
         </div>
         <div className="schedule-options">
+          {ownColors && <button type="button" className="button button-outline button-small" aria-expanded={editingColors}
+            aria-controls="subject-colors-panel" onClick={() => setEditingColors(!editingColors)}>
+            <Palette size={16} aria-hidden="true" />Цветове
+          </button>}
           {mine && student && <label className="schedule-activities-check">
             <input type="checkbox" checked={includeActivities}
               onChange={(event) => setIncludeActivities(event.target.checked)} />
@@ -204,16 +216,19 @@ export function Schedule() {
           </div>
         </div>
       </div>
+      {ownColors && editingColors && <div id="subject-colors-panel">
+        <SubjectColorPanel lessons={lessons} colors={colors} setColor={subjectColors.setColor} error={subjectColors.error} />
+      </div>}
       {!ready && <StateMessage icon={CalendarDays} title={mine
         ? 'Избери си клас от профила, за да видиш своята програма.'
         : 'Избери клас, за да видиш програмата.'} />}
       {ready && <>
         {result.loading && <Loading label="Зареждане на програмата…" />}
         {result.error && <ErrorState message={result.error} retry={result.retry} />}
-        {result.value && dayView && <ScheduleTable lessons={lessons} teacher={teachingView} />}
+        {result.value && dayView && <ScheduleTable lessons={lessons} teacher={teachingView} colors={ownColors ? colors : undefined} />}
       </>}
       {!dayView && (lessons.length > 0 || activities.length > 0) && (
-        <WeekTable today={today} dates={weekDates} lessons={lessons} activities={activities} teaching={teachingView}
+        <WeekTable today={today} dates={weekDates} lessons={lessons} activities={activities} teaching={teachingView} colors={colors}
           onDay={(date) => { setSelectedDate(date); setView('day') }} />
       )}
       {!dayView && ready && result.value && !lessons.length && !activities.length &&

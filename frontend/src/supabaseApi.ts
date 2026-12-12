@@ -5,9 +5,10 @@
 
 import { createClient, type AuthError, type User as AuthUser } from '@supabase/supabase-js'
 import {
-  addDays, canManageAppearance, containsTerms, palettes, schoolToday, schoolZone, searchTerms, sortLessons, weekday,
-  type Accent, type Activity, type ActivityKind, type ActivitySession, type Credentials, type Lesson, type News,
-  type Person, type PersonKind, type Preferences, type Registration, type Role, type School, type User,
+  addDays, bells, canManageAppearance, containsTerms, palettes, schoolToday, schoolZone, searchTerms, sortLessons, weekday,
+  type Accent, type Activity, type ActivityKind, type ActivitySession, type ClubDraft, type Credentials, type EventDraft,
+  type Lesson, type News, type Person, type PersonKind, type Photo, type Preferences, type Registration, type RequestStatus,
+  type Role, type RoleRequest, type Room, type School, type SubjectColors, type User,
 } from './model'
 
 const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ?? ''
@@ -29,12 +30,7 @@ function db() {
 // Помощни функции
 // ---------------------------------------------------------------------
 
-// Базата пази само номера на часа, затова часовете на звънеца са тук.
-const bells: Record<number, [string, string]> = {
-  0: ['07:10', '07:55'], // нулев час
-  1: ['08:00', '08:45'], 2: ['08:55', '09:40'], 3: ['09:50', '10:35'], 4: ['10:55', '11:40'],
-  5: ['11:50', '12:35'], 6: ['12:45', '13:30'], 7: ['13:40', '14:25'], 8: ['14:35', '15:20'],
-}
+// Базата пази само номера на часа, затова часовете на звънеца са в model.ts.
 const bell = (period: number): [string, string] => bells[period] ?? ['', '']
 
 // В базата day_of_week е 1 = понеделник ... 7 = неделя, а weekday() дава 0 = неделя.
@@ -69,7 +65,8 @@ function toRole(names: string[]): Role {
   if (admin && teacher) return 'teacher_admin'
   if (admin) return 'admin'
   if (teacher) return 'teacher'
-  return 'student'
+  if (names.includes('student')) return 'student'
+  return 'guest' // напр. учител, чиято заявка чака одобрение
 }
 
 function firstSentence(text: string): string {
@@ -134,13 +131,18 @@ async function loadProfile(authUser: AuthUser): Promise<User | null> {
   if (!row?.persons) return null
 
   const person = row.persons
+  const role = toRole(person.person_roles.map((entry) => entry.roles?.name ?? ''))
+  // Профил без роля: показваме докъде е заявката му за учител
+  const [request] = role === 'guest' ? await rows<{ status: RequestStatus }>(db().from('role_requests')
+    .select('status').eq('person_id', row.person_id).order('created_at', { ascending: false }).limit(1)) : []
   return {
     id: String(row.person_id),
     name: fullName(person),
     email: authUser.email ?? '',
-    role: toRole(person.person_roles.map((entry) => entry.roles?.name ?? '')),
+    role,
     classId: person.student_classes[0] ? String(person.student_classes[0].class_id) : null,
     interestIds: person.person_interests.map((entry) => String(entry.interest_id)),
+    request: request?.status,
   }
 }
 
@@ -313,14 +315,38 @@ function imageFields(image: ImageRow) {
 
 interface ClubRow {
   group_id: number
-  subjects: { subject_id: number; subject_name: string; images: ImageRow } | null
+  teacher_id: number | null
+  subjects: { subject_id: number; subject_name: string; description: string | null; images: ImageRow } | null
   persons: Name
   periods: { day_of_week: number; period_number: number; rooms: { name: string } | null }[]
 }
 
 const clubColumns =
-  'group_id, subjects!inner(subject_id, subject_name, extracurricular, images(url, alt_text)), ' +
+  'group_id, teacher_id, subjects!inner(subject_id, subject_name, extracurricular, description, images(url, alt_text)), ' +
   'persons(first_name, last_name), periods(day_of_week, period_number, rooms(name))'
+
+// Качва снимката в bucket "photos" и връща публичния ѝ URL
+async function uploadPhoto(photo: Photo | undefined): Promise<{ url: string | null; alt: string | null }> {
+  if (!photo) return { url: null, alt: null }
+  const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[photo.file.type]
+  if (!extension) throw new Error('Снимката трябва да е JPG, PNG или WEBP.')
+  if (photo.file.size > 5 * 1024 * 1024) throw new Error('Снимката трябва да е до 5 MB.')
+  const path = `${crypto.randomUUID()}.${extension}`
+  const { error } = await db().storage.from('photos').upload(path, photo.file, { contentType: photo.file.type })
+  if (error) {
+    console.error(error)
+    throw new Error('Снимката не можа да се качи. Опитай отново.')
+  }
+  return { url: db().storage.from('photos').getPublicUrl(path).data.publicUrl, alt: photo.alt.trim() || null }
+}
+
+// Грешките от create_event / create_club са на български; другите са общи
+function publishError(error: { code?: string; message: string }): Error {
+  console.error(error)
+  if (error.code === '42501' || error.code === '22023' || error.code === 'P0002') return new Error(error.message)
+  if (error.code === '23514') return new Error('Провери деня и часа.')
+  return new Error('Услугата е временно недостъпна. Опитай отново.')
+}
 
 function clubsQuery() {
   return db().from('groups').select(clubColumns).eq('subjects.extracurricular', true)
@@ -390,17 +416,85 @@ export const supabaseApi = {
   },
 
   async register(fields: Registration): Promise<User> {
-    // Тригерът в базата създава persons, users, ролята student и класа.
+    const { accountType } = fields
+
+    // Админ-учител: първо проверяваме кода. Тази функция брои грешните опити
+    // (тригерът не може, защото при грешка базата отменя и записа на опита).
+    if (accountType === 'admin_teacher') {
+      const { data: check, error: checkError } = await db().rpc('check_registration_code', {
+        p_email: fields.email, p_code: fields.adminCode,
+      })
+      if (checkError) {
+        console.error(checkError)
+        throw new Error('Услугата е временно недостъпна. Опитай отново.')
+      }
+      const { valid, attempts_left: left } = check as { valid: boolean; attempts_left: number }
+      if (!valid) {
+        throw new Error(left <= 0
+          ? 'Регистрацията е отказана: 5 грешни опита с кода. Свържи се с администратора.'
+          : `Грешен код от администратора. ${left === 1 ? 'Остава 1 опит.' : `Остават ${left} опита.`}`)
+      }
+    }
+
+    // Тригерите в базата създават persons, users и според вида акаунт:
+    // ученик -> роля student и клас; учител -> заявка за одобрение; админ-учител -> ролите от кода.
     const { data, error } = await db().auth.signUp({
       email: fields.email,
       password: fields.password,
-      options: { data: { name: fields.name, class_id: fields.classId } },
+      options: {
+        data: {
+          name: fields.name,
+          account_type: accountType,
+          ...(accountType === 'student'
+            ? { class_id: fields.classId }
+            : { homeroom_class_id: fields.classId || null }),
+          ...(accountType === 'admin_teacher' ? { admin_code: fields.adminCode } : {}),
+        },
+      },
     })
-    if (error) throw authError(error)
+    if (error) {
+      // Тригерът отказа (напр. кодът току-що е използван от друг): Supabase връща обща грешка
+      if (accountType === 'admin_teacher' && (error.status ?? 0) >= 500) {
+        console.error(error)
+        throw new Error('Кодът от администратора не беше приет. Провери го или поискай нов.')
+      }
+      throw authError(error)
+    }
     if (!data.session || !data.user) {
-      throw new NoticeError('Профилът е създаден. Потвърди имейла си от писмото, което ти изпратихме, и после влез.')
+      throw new NoticeError(accountType === 'teacher'
+        ? 'Профилът е създаден. Потвърди имейла си от писмото, което ти изпратихме, и после влез. Ролята „учител“ ще получиш, когато администратор одобри заявката ти.'
+        : 'Профилът е създаден. Потвърди имейла си от писмото, което ти изпратихме, и после влез.')
     }
     return profileOrSignOut(data.user)
+  },
+
+  // Чакащите заявки на учители. RLS показва всички заявки само на админите.
+  async roleRequests(signal?: AbortSignal): Promise<RoleRequest[]> {
+    const requests = await rows<{
+      request_id: number; email: string; created_at: string
+      persons: Name; classes: { graduation_year: number; letter: string } | null
+    }>(withSignal(db().from('role_requests')
+      .select('request_id, email, created_at, persons!role_requests_person_id_fkey(first_name, last_name), classes(graduation_year, letter)')
+      .eq('status', 'pending').order('created_at'), signal))
+    return requests.map((entry) => ({
+      id: String(entry.request_id), name: fullName(entry.persons), email: entry.email,
+      classLabel: entry.classes ? classLabel(entry.classes) : undefined, createdAt: entry.created_at,
+    }))
+  },
+
+  // Одобрява или отказва. Правата се проверяват в базата (decide_role_request).
+  // Връща дали е изпратен имейл на учителя.
+  async decideRoleRequest(id: string, approve: boolean): Promise<{ emailSent: boolean }> {
+    const { error } = await db().rpc('decide_role_request', { p_request_id: Number(id), p_approve: approve })
+    if (error) {
+      console.error(error)
+      throw new Error(error.code === '42501' ? 'Нямаш права да одобряваш заявки.'
+        : error.message === 'Заявката вече е обработена.' ? error.message
+        : 'Услугата е временно недостъпна. Опитай отново.')
+    }
+    const { data, error: mailError } = await db().functions.invoke('notify-role-decision', { body: { requestId: Number(id) } })
+    if (mailError) console.error(mailError)
+    return { emailSent: Boolean((data as { sent?: boolean } | null)?.sent) }
   },
 
   async logout(): Promise<void> {
@@ -526,17 +620,19 @@ export const supabaseApi = {
   async activities(kind: ActivityKind, signal?: AbortSignal): Promise<Activity[]> {
     if (kind === 'event') {
       const events = await rows<{
-        event_id: number; title: string; start_time: string; images: ImageRow
-        rooms: { name: string } | null; persons: Name
+        event_id: number; title: string; description: string | null; start_time: string; organiser_id: number | null
+        images: ImageRow; rooms: { name: string } | null; persons: Name
         event_interests: { interest_id: number }[]; event_subjects: { subject_id: number }[]
       }>(withSignal(db().from('events')
-        .select('event_id, title, start_time, images(url, alt_text), rooms(name), persons(first_name, last_name), ' +
-          'event_interests(interest_id), event_subjects(subject_id)')
+        .select('event_id, title, description, start_time, organiser_id, images(url, alt_text), rooms(name), ' +
+          'persons(first_name, last_name), event_interests(interest_id), event_subjects(subject_id)')
         .gte('start_time', schoolToday()).order('start_time'), signal))
       return events.map((entry): Activity => {
         const start = new Date(entry.start_time)
         return {
-          id: `event-${entry.event_id}`, kind: 'event', title: entry.title, summary: '', description: '',
+          id: `event-${entry.event_id}`, kind: 'event', title: entry.title,
+          summary: entry.description ? firstSentence(entry.description) : '', description: entry.description ?? '',
+          ownerId: entry.organiser_id === null ? undefined : String(entry.organiser_id),
           ...imageFields(entry.images),
           date: sofiaDate.format(start), time: sofiaTime.format(start),
           location: entry.rooms?.name ?? '', contact: fullName(entry.persons),
@@ -550,9 +646,12 @@ export const supabaseApi = {
     return clubs.map((club): Activity => {
       const periods = [...club.periods].sort((a, b) => a.day_of_week - b.day_of_week || a.period_number - b.period_number)
       const subject = club.subjects?.subject_name ?? ''
+      const description = club.subjects?.description ?? ''
       return {
         id: `club-${club.group_id}`, kind: 'club', title: subject,
-        summary: `Извънкласни занимания по ${subject.toLocaleLowerCase('bg-BG')}.`, description: '',
+        summary: description ? firstSentence(description) : `Извънкласни занимания по ${subject.toLocaleLowerCase('bg-BG')}.`,
+        description,
+        ownerId: club.teacher_id === null ? undefined : String(club.teacher_id),
         ...imageFields(club.subjects?.images ?? null),
         recurrence: unique(periods.map((entry) => weekdayNames[entry.day_of_week])).join(', '),
         time: periods[0] ? bell(periods[0].period_number)[0] : '',
@@ -560,5 +659,67 @@ export const supabaseApi = {
         interestIds: [], subjectIds: club.subjects ? [String(club.subjects.subject_id)] : [],
       }
     })
+  },
+
+  // Цветовете на предметите, които ученикът си е избрал (RLS: само неговите)
+  async subjectColors(userId: string, signal?: AbortSignal): Promise<SubjectColors> {
+    const colors = await rows<{ subject_id: number; color_hex: string }>(withSignal(db().from('student_subject_colors')
+      .select('subject_id, color_hex').eq('student_id', Number(userId)), signal))
+    return Object.fromEntries(colors.map((entry) => [String(entry.subject_id), entry.color_hex.toUpperCase()]))
+  },
+
+  // color = null: връща цвета по подразбиране (трие реда)
+  async setSubjectColor(subjectId: string, color: string | null): Promise<void> {
+    const profile = await currentProfile()
+    if (profile?.role !== 'student') throw new Error('Само учениците избират цветове на предметите.')
+    const match = { student_id: Number(profile.id), subject_id: Number(subjectId) }
+    if (color === null) {
+      await rows(db().from('student_subject_colors').delete().match(match))
+      return
+    }
+    await rows(db().from('student_subject_colors')
+      .upsert({ ...match, color_hex: color }, { onConflict: 'student_id,subject_id' }))
+  },
+
+  async rooms(signal?: AbortSignal): Promise<Room[]> {
+    const rooms = await rows<{ room_id: number; name: string }>(withSignal(db().from('rooms')
+      .select('room_id, name'), signal))
+    return rooms.map((entry) => ({ id: String(entry.room_id), label: entry.name }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'bg', { numeric: true }))
+  },
+
+  // create_event в базата проверява дали човекът е учител или админ
+  async createEvent(draft: EventDraft): Promise<void> {
+    const photo = await uploadPhoto(draft.photo)
+    const { error } = await db().rpc('create_event', {
+      p_title: draft.title, p_description: draft.description,
+      p_start: `${draft.date} ${draft.time}`, p_duration_min: draft.durationMinutes,
+      p_room_id: draft.roomId ? Number(draft.roomId) : null,
+      p_image_url: photo.url, p_image_alt: photo.alt,
+      p_interest_ids: draft.interestIds.map(Number), p_subject_ids: draft.subjectIds.map(Number),
+    })
+    if (error) throw publishError(error)
+  },
+
+  async createClub(draft: ClubDraft): Promise<void> {
+    const photo = await uploadPhoto(draft.photo)
+    const { error } = await db().rpc('create_club', {
+      p_name: draft.name, p_description: draft.description,
+      p_room_id: draft.roomId ? Number(draft.roomId) : null,
+      p_image_url: photo.url, p_image_alt: photo.alt, p_slots: draft.slots,
+    })
+    if (error) throw publishError(error)
+  },
+
+  // Събитие: RLS позволява на организатора и админите. Школа: delete_club проверява същото.
+  async deleteActivity(activity: Activity): Promise<void> {
+    const id = Number(activity.id.replace(/^(event|club)-/, ''))
+    if (activity.kind === 'club') {
+      const { error } = await db().rpc('delete_club', { p_group_id: id })
+      if (error) throw publishError(error)
+      return
+    }
+    const deleted = await rows(db().from('events').delete().eq('event_id', id).select('event_id'))
+    if (!deleted.length) throw new Error('Можеш да триеш само своите събития.')
   },
 }
