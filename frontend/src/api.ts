@@ -1,7 +1,7 @@
 import {
   classLessons, demoActivities, demoCreateClub, demoCreateEvent, demoDecideRoleRequest, demoDeleteActivity,
   demoEnrolledActivities, demoLogin, demoLogout, demoNews, demoPeople, demoPersonLessons, demoPreferences, demoRegister,
-  demoRoleRequests, demoRooms, demoSchool, demoSchools, demoSession, demoSessionKey, demoSetSubjectColor, demoSubjectColors, demoTeachingSchedule,
+  demoRoleRequests, demoRooms, demoSchool, demoSchools, demoSession, demoSessionKey, demoSetEnrolled, demoSetSubjectColor, demoSubjectColors, demoTeachingSchedule,
   demoUpdateAccent,
 } from './demo'
 import type {
@@ -127,6 +127,10 @@ const restApi = {
   },
   async news(signal?: AbortSignal): Promise<News[]> {
     return isDemo ? demoNews() : request('/news', { signal })
+  },
+  async setEnrolled(activity: Activity, join: boolean): Promise<void> {
+    return isDemo ? demoSetEnrolled(activity, join)
+      : request(`/activities/${encodeURIComponent(activity.id)}/enrollment`, { method: join ? 'PUT' : 'DELETE' })
   },
   async activities(kind: ActivityKind, signal?: AbortSignal): Promise<Activity[]> {
     return isDemo ? demoActivities(kind) : request('/activities' + query({ kind }), { signal })

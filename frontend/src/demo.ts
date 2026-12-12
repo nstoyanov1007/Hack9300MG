@@ -1,5 +1,5 @@
 import {
-  addDays, bells, canManageAppearance, canPublish, randomId, containsTerms, schoolToday, searchTerms, sortLessons, weekday, weekdayLabels,
+  addDays, addMinutes, canManageAppearance, canPublish, randomId, containsTerms, schoolToday, searchTerms, sortLessons, weekday, weekdayLabels,
   type Accent, type Activity, type ActivityKind, type ActivitySession, type ClubDraft, type Credentials, type EventDraft,
   type Lesson, type News, type Person, type PersonKind, type Photo, type Preferences, type Registration, type Role,
   type RoleRequest, type Room, type School, type SchoolOption, type SubjectColors, type User,
@@ -245,7 +245,42 @@ export function demoActivities(kind: ActivityKind): Activity[] {
       recurrence: 'Всеки петък', time: '14:00', location: 'Кабинет 302', contact: 'Теодора Петрова',
       interestIds: ['languages'], subjectIds: ['english'] },
   ]
-  return [...entries, ...readLocal<Activity[]>(addedKey, [])].filter((entry) => entry.kind === kind)
+  const joined = new Set(demoEnrolledIds(demoSession()?.id))
+  return [...entries, ...readLocal<Activity[]>(addedKey, [])]
+    .filter((entry) => entry.kind === kind)
+    .map((entry) => ({
+      ...entry,
+      meetings: entry.meetings ?? seededMeetings[entry.id],
+      endTime: entry.endTime ?? (entry.kind === 'event' ? addMinutes(entry.time, 60) : undefined),
+      joined: joined.has(entry.id),
+    }))
+}
+
+// Кога се събират демо школите (day: 1 = понеделник)
+const seededMeetings: Record<string, Activity['meetings']> = {
+  'code-club': [{ day: 2, start: '14:30', end: '15:30' }],
+  'art-club': [{ day: 3, start: '14:15', end: '15:00' }],
+  'basketball-practice': [{ day: 4, start: '15:00', end: '16:00' }],
+  'english-club': [{ day: 5, start: '14:00', end: '15:00' }],
+}
+
+// Записванията в демо режим: потребител -> id-та на школи и събития
+const enrolledKey = key('enrolled')
+// функция: demoProfiles е дефиниран по-надолу във файла
+const defaultEnrollments = (): Record<string, string[]> => ({ [demoProfiles.student.id]: ['code-club', 'art-club', 'english-club'] })
+
+function demoEnrolledIds(userId: string | undefined): string[] {
+  if (!userId) return []
+  return readLocal<Record<string, string[]>>(enrolledKey, defaultEnrollments())[userId] ?? []
+}
+
+export function demoSetEnrolled(activity: Activity, join: boolean): void {
+  const user = demoSession()
+  if (!user) throw new Error('Влез в профила си, за да се записваш.')
+  if (activity.kind === 'club' && user.role !== 'student') throw new Error('За школите се записват само учениците.')
+  const all = readLocal<Record<string, string[]>>(enrolledKey, defaultEnrollments())
+  const ids = (all[user.id] ?? []).filter((id) => id !== activity.id)
+  localStorage.setItem(enrolledKey, JSON.stringify({ ...all, [user.id]: join ? [...ids, activity.id] : ids }))
 }
 
 // Събития и школи, добавени от учители в демо режим (пазят се в браузъра)
@@ -287,22 +322,24 @@ export async function demoCreateEvent(draft: EventDraft): Promise<void> {
     id: `event-${randomId()}`, kind: 'event', title: draft.title,
     summary: draft.description.split(/(?<=[.!?])\s/)[0] ?? '', description: draft.description,
     image, imageAlt: draft.photo?.alt, date: draft.date, time: draft.time,
+    endTime: addMinutes(draft.time, draft.durationMinutes || 60),
     location: draft.roomId, contact: user.name, ownerId: user.id,
-    interestIds: draft.interestIds, subjectIds: draft.subjectIds,
+    interestIds: draft.interestIds, subjectIds: [],
   })
 }
 
 export async function demoCreateClub(draft: ClubDraft): Promise<void> {
   const user = demoPublisher()
   const image = await photoUrl(draft.photo)
-  const slots = [...draft.slots].sort((a, b) => a.day - b.day || a.period - b.period)
+  const slots = [...draft.slots].sort((a, b) => a.day - b.day || a.start.localeCompare(b.start))
   const days = [...new Set(slots.map((slot) => weekdayLabels[slot.day].toLocaleLowerCase('bg-BG')))]
   saveAdded({
     id: `club-${randomId()}`, kind: 'club', title: draft.name,
     summary: draft.description.split(/(?<=[.!?])\s/)[0] || `Извънкласни занимания по ${draft.name.toLocaleLowerCase('bg-BG')}.`,
     description: draft.description, image, imageAlt: draft.photo?.alt,
-    recurrence: 'Всеки ' + days.join(', '), time: bells[slots[0].period]?.[0] ?? '',
+    recurrence: 'Всеки ' + days.join(', '), time: `${slots[0].start}–${addMinutes(slots[0].start, slots[0].duration)}`,
     location: draft.roomId, contact: user.name, ownerId: user.id, interestIds: draft.interestIds, subjectIds: [],
+    meetings: slots.map((slot) => ({ day: slot.day, start: slot.start, end: addMinutes(slot.start, slot.duration) })),
   })
 }
 
@@ -314,27 +351,29 @@ export function demoDeleteActivity(activity: Activity): void {
   localStorage.setItem(addedKey, JSON.stringify(readLocal<Activity[]>(addedKey, []).filter((entry) => entry.id !== activity.id)))
 }
 
-const studentEnrollments = [
-  { clubId: 'code-club', day: 2, endsAt: '15:30' },
-  { clubId: 'art-club', day: 3, endsAt: '15:00' },
-  { clubId: 'english-club', day: 5, endsAt: '15:00' },
-]
-
 export function demoEnrolledActivities(userId: string, from: string, to: string): ActivitySession[] {
-  if (userId !== demoProfiles.student.id) return []
-
-  const clubs = demoActivities('club')
+  const ids = new Set(demoEnrolledIds(userId))
+  const clubs = demoActivities('club').filter((entry) => ids.has(entry.id))
+  const events = demoActivities('event').filter((entry) => ids.has(entry.id))
   const sessions: ActivitySession[] = []
   for (let date = from; date <= to; date = addDays(date, 1)) {
-    for (const enrollment of studentEnrollments) {
-      if (enrollment.day !== weekday(date)) continue
-      const club = clubs.find((entry) => entry.id === enrollment.clubId)
-      if (!club) continue
-      sessions.push({
-        id: `${club.id}-${date}`, date, title: club.title, startsAt: club.time, endsAt: enrollment.endsAt,
-        location: club.location, contact: club.contact,
-      })
+    const day = weekday(date) || 7
+    for (const club of clubs) {
+      for (const meeting of club.meetings ?? []) {
+        if (meeting.day !== day) continue
+        sessions.push({
+          id: `${club.id}-${date}-${meeting.start}`, kind: 'club', date, title: club.title,
+          startsAt: meeting.start, endsAt: meeting.end, location: club.location, contact: club.contact,
+        })
+      }
     }
+  }
+  for (const event of events) {
+    if (!event.date || event.date < from || event.date > to) continue
+    sessions.push({
+      id: event.id, kind: 'event', date: event.date, title: event.title,
+      startsAt: event.time, endsAt: event.endTime ?? addMinutes(event.time, 60), location: event.location, contact: event.contact,
+    })
   }
   return sessions
 }

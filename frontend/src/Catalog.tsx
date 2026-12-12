@@ -1,44 +1,75 @@
 import { CalendarDays, Check, ChevronDown, Filter, Newspaper, Plus, Search } from 'lucide-react'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { api } from './api'
+import { api, errorText } from './api'
 import {
   canPublish, containsTerms, formatNewsDate, matchesInterests, newestFirst, searchTerms,
-  type ActivityKind, type Content, type Interest, type News,
+  type Activity, type ActivityKind, type Content, type Interest, type News,
 } from './model'
 import { PublishDialog } from './Publish'
 import { usePortal, useResource } from './state'
-import { canDelete, ContentCard, ContentDetails, DeleteActivityButton, ErrorState, InterestIcon, interestLook, Loading, PageHeading, StateMessage, TextLink } from './ui'
+import { canDelete, ContentCard, ContentDetails, DeleteActivityButton, EnrollControl, ErrorState, InterestIcon, interestLook, Loading, PageHeading, StateMessage, TextLink } from './ui'
 
 export function Catalog({ kind }: { kind: ActivityKind }) {
   const { school, user } = usePortal()
   const [params] = useSearchParams()
   const [detail, setDetail] = useState<Content>()
   const [query, setQuery] = useState(() => params.get('q') ?? '')
-  const [subject, setSubject] = useState('')
+  const [interest, setInterest] = useState('')
   const [personal, setPersonal] = useState(false)
   const [adding, setAdding] = useState(false)
   const [saved, setSaved] = useState('')
   const [deleteError, setDeleteError] = useState('')
+  // Записване: промените се виждат веднага, а при грешка се връщат обратно
+  const [joinedChanges, setJoinedChanges] = useState<Record<string, boolean>>({})
+  const [busy, setBusy] = useState<string[]>([])
+  // За събития се записва всеки влязъл; за школи - само учениците (базата проверява същото)
+  const canEnroll = kind === 'event' ? Boolean(user) : user?.role === 'student'
   const result = useResource(kind, (signal) => api.activities(kind, signal))
+
+  function isJoined(entry: Activity) {
+    return joinedChanges[entry.id] ?? Boolean(entry.joined)
+  }
+
+  async function toggleJoin(entry: Activity) {
+    const next = !isJoined(entry)
+    setJoinedChanges((changes) => ({ ...changes, [entry.id]: next }))
+    setBusy((ids) => [...ids, entry.id])
+    setDeleteError('')
+    try {
+      await api.setEnrolled(entry, next)
+      setSaved(next
+        ? `Записа се за „${entry.title}“. Ще го видиш в програмата си.`
+        : `Отписа се от „${entry.title}“.`)
+    } catch (reason) {
+      setJoinedChanges((changes) => ({ ...changes, [entry.id]: !next }))
+      setSaved('')
+      setDeleteError(errorText(reason))
+    } finally {
+      setBusy((ids) => ids.filter((id) => id !== entry.id))
+    }
+  }
+
+  function enrollControl(entry: Activity) {
+    return canEnroll ? <EnrollControl entry={entry} joined={isJoined(entry)} busy={busy.includes(entry.id)}
+      onToggle={() => void toggleJoin(entry)} /> : undefined
+  }
   const terms = searchTerms(query)
   const interestIds = user?.interestIds ?? []
 
   const items = (result.value ?? []).filter((entry) => {
-    const subjects = school?.subjects.filter((item) => entry.subjectIds.includes(item.id)).map((item) => item.label) ?? []
     const interests = school?.interests.filter((item) => entry.interestIds.includes(item.id)).map((item) => item.label) ?? []
-    // Школите се филтрират по интерес (всяка школа е свой собствен "предмет"); събитията - по предмет
-    const matchesFilter = !subject || (kind === 'club' ? entry.interestIds : entry.subjectIds).includes(subject)
-    return matchesFilter &&
+    // Събитията и школите се филтрират само по интереси (предметите се припокриваха с тях)
+    return (!interest || entry.interestIds.includes(interest)) &&
       (!personal || matchesInterests(entry, interestIds)) &&
-      containsTerms([entry.title, entry.summary, ...subjects, ...interests].join(' '), terms)
+      containsTerms([entry.title, entry.summary, ...interests].join(' '), terms)
   }).sort((a, b) => kind === 'event'
     ? `${a.date ?? ''}${a.time}`.localeCompare(`${b.date ?? ''}${b.time}`)
     : a.title.localeCompare(b.title, 'bg'))
 
   function clearFilters() {
     setQuery('')
-    setSubject('')
+    setInterest('')
     setPersonal(false)
   }
 
@@ -55,17 +86,16 @@ export function Catalog({ kind }: { kind: ActivityKind }) {
     <div className="panel filter-bar">
       <label className="search-field">
         <Search size={19} aria-hidden="true" />
-        <input type="search" aria-label={kind === 'club' ? 'Търсене по дума или интерес' : 'Търсене по дума или предмет'} value={query} maxLength={120}
-          placeholder={kind === 'event' ? 'Търси събитие или предмет…' : 'Търси школа или интерес…'}
+        <input type="search" aria-label="Търсене по дума или интерес" value={query} maxLength={120}
+          placeholder={kind === 'event' ? 'Търси събитие или интерес…' : 'Търси школа или интерес…'}
           onChange={(event) => setQuery(event.target.value)} />
       </label>
       <label className="select-shell">
         <Filter size={17} aria-hidden="true" />
-        <select aria-label={kind === 'club' ? 'Филтър по интерес' : 'Филтър по предмет'} value={subject}
-          onChange={(event) => setSubject(event.target.value)}>
-          <option value="">{kind === 'club' ? 'Всички интереси' : 'Всички предмети'}</option>
-          {(kind === 'club' ? school?.interests : school?.subjects)
-            ?.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}
+        <select aria-label="Филтър по интерес" value={interest}
+          onChange={(event) => setInterest(event.target.value)}>
+          <option value="">Всички интереси</option>
+          {school?.interests.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}
         </select>
         <ChevronDown size={16} aria-hidden="true" />
       </label>
@@ -80,10 +110,11 @@ export function Catalog({ kind }: { kind: ActivityKind }) {
     {result.value && <>
       <div className="result-bar">
         <span aria-live="polite">{items.length === 1 ? '1 резултат' : `${items.length} резултата`}</span>
-        {(query || subject || personal) && <button className="text-link" onClick={clearFilters}>Изчисти филтрите</button>}
+        {(query || interest || personal) && <button className="text-link" onClick={clearFilters}>Изчисти филтрите</button>}
       </div>
       {items.length ? <div className="entry-grid">
         {items.map((entry) => <ContentCard key={entry.id} entry={entry} onOpen={() => setDetail(entry)}
+          footer={enrollControl(entry)}
           action={canDelete(entry, user) && <DeleteActivityButton entry={entry}
             onError={(message) => { setSaved(''); setDeleteError(message) }}
             onDeleted={() => {
@@ -96,10 +127,11 @@ export function Catalog({ kind }: { kind: ActivityKind }) {
           ? <StateMessage title="Първо избери интересите си" description="След това ще виждаш предложения по тези теми."
             icon={CalendarDays} action={<TextLink to="/interesi">Избери интереси</TextLink>} />
           : <StateMessage title="Няма съвпадения"
-            description={kind === 'club' ? 'Промени търсенето или избери друг интерес.' : 'Промени търсенето или избери друг предмет.'} />}
+            description="Промени търсенето или избери друг интерес." />}
       </div>}
     </>}
-    {detail && <ContentDetails entry={detail} onClose={() => setDetail(undefined)} />}
+    {detail && <ContentDetails entry={detail} onClose={() => setDetail(undefined)}
+      footer={'kind' in detail ? enrollControl(detail) : undefined} />}
     {adding && <PublishDialog kind={kind} onClose={() => setAdding(false)}
       onSaved={() => { setSaved(kind === 'event' ? 'Събитието е публикувано.' : 'Школата е публикувана.'); result.retry() }} />}
   </>
