@@ -8,7 +8,14 @@ const storageKey = 'school-device:' + appId
 type SDK = {
   init(options: { appId: string; allowLocalhostAsSecureOrigin: boolean }): Promise<void>
   User: {
-    PushSubscription: { optIn(): Promise<void>; optOut(): Promise<void>; optedIn: boolean; id: string | null }
+    PushSubscription: {
+      optIn(): Promise<void>
+      optOut(): Promise<void>
+      optedIn: boolean
+      id: string | null
+      addEventListener(event: 'change', listener: () => void): void
+      removeEventListener(event: 'change', listener: () => void): void
+    }
   }
 }
 let loading: Promise<SDK> | undefined
@@ -37,10 +44,12 @@ export function PendingNotifications() {
     if (!user || !appId) return
     const key = storageKey + ':pending:' + user.email.toLowerCase()
     const device = localStorage.getItem(key)
-    if (!device || Notification.permission !== 'granted') return
+    if (!device || !('Notification' in window) || Notification.permission !== 'granted') return
     setNewsDevice(device, true).then(() => {
       localStorage.setItem(storageKey, user.id)
       localStorage.removeItem(key)
+      setFailed(false)
+      window.dispatchEvent(new Event('news-device-linked'))
     }).catch(() => setFailed(true))
   }, [user])
   return failed ? <p role="alert">Известията не са активирани. Опитай от „Моят профил“.</p> : null
@@ -53,6 +62,42 @@ export function Notifications({ onDone, pendingEmail }: { onDone?: () => void; p
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
 
+  useEffect(() => {
+    if (onDone || !user || !appId || !('Notification' in window)) return
+    let active = true
+    let push: SDK['User']['PushSubscription'] | undefined
+    function sync() {
+      if (active) setEnabled(Notification.permission === 'granted' &&
+        localStorage.getItem(storageKey) === user?.id && !!push?.optedIn)
+    }
+    function refresh() {
+      if (localStorage.getItem(storageKey) !== user?.id || Notification.permission !== 'granted') {
+        setEnabled(false)
+        return
+      }
+      if (push) return sync()
+      loadSDK().then(sdk => {
+        if (!active || push) return
+        push = sdk.User.PushSubscription
+        push.addEventListener('change', sync)
+        sync()
+      }).catch(() => {
+        if (active) setError('Неуспешна връзка с OneSignal. Презареди страницата.')
+      })
+    }
+    refresh()
+    window.addEventListener('focus', refresh)
+    window.addEventListener('storage', refresh)
+    window.addEventListener('news-device-linked', refresh)
+    return () => {
+      active = false
+      push?.removeEventListener('change', sync)
+      window.removeEventListener('focus', refresh)
+      window.removeEventListener('storage', refresh)
+      window.removeEventListener('news-device-linked', refresh)
+    }
+  }, [user?.id, onDone])
+
   async function change(enable: boolean) {
     setPending(true)
     setError('')
@@ -61,8 +106,11 @@ export function Notifications({ onDone, pendingEmail }: { onDone?: () => void; p
       if (!window.isSecureContext || !('Notification' in window) || !('PushManager' in window) || !('serviceWorker' in navigator)) {
         return setError('Този браузър не поддържа известия на този адрес.')
       }
-      if (enable && await Notification.requestPermission() !== 'granted') {
-        return setError('Известията са изключени. Можеш да ги разрешиш от настройките на браузъра.')
+      if (enable) {
+        const permission = Notification.permission === 'default'
+          ? await Notification.requestPermission() : Notification.permission
+        if (permission === 'denied') return setError('Известията са блокирани. Разреши ги от настройките на сайта в браузъра и опитай отново.')
+        if (permission !== 'granted') return setError('Не е дадено разрешение. Известията остават изключени.')
       }
       const sdk = await Promise.race([
         loadSDK(),
@@ -71,20 +119,29 @@ export function Notifications({ onDone, pendingEmail }: { onDone?: () => void; p
       const push = sdk.User.PushSubscription
       if (enable) {
         await push.optIn()
-        for (let i = 0; i < 50 && !push.id; i++) await new Promise(resolve => setTimeout(resolve, 100))
+        for (let i = 0; i < 50 && (!push.id || !push.optedIn); i++) await new Promise(resolve => setTimeout(resolve, 100))
         if (!push.optedIn || !push.id) throw new Error()
         if (pendingEmail) {
           localStorage.setItem(storageKey + ':pending:' + pendingEmail, push.id)
         } else if (user) {
-          await setNewsDevice(push.id, true)
+          try {
+            await setNewsDevice(push.id, true)
+          } catch {
+            await push.optOut()
+            return setError('Абонаментът не бе записан в Supabase. Опитай отново по-късно.')
+          }
           localStorage.setItem(storageKey, user.id)
           localStorage.removeItem(storageKey + ':pending:' + user.email.toLowerCase())
         } else throw new Error()
       } else {
-        if (push.id) await setNewsDevice(push.id, false)
+        const device = push.id
         await push.optOut()
+        setEnabled(false)
         localStorage.removeItem(storageKey)
         if (user) localStorage.removeItem(storageKey + ':pending:' + user.email.toLowerCase())
+        if (device) await setNewsDevice(device, false).catch(() => {
+          setError('Известията са спрени в OneSignal, но промяната не е записана в Supabase.')
+        })
       }
       setEnabled(enable)
       onDone?.()
@@ -97,15 +154,18 @@ export function Notifications({ onDone, pendingEmail }: { onDone?: () => void; p
 
   const message = error && <p role="alert" className="field-error">{error}</p>
   if (!onDone) return <>
-    <button className="button button-outline" disabled={pending} onClick={() => change(!enabled)}>
-      {enabled ? 'Изключи известията' : 'Включи известията'}
+    <button type="button" className={enabled ? 'button button-outline' : 'button button-primary'}
+      disabled={pending} aria-busy={pending} onClick={() => change(!enabled)}>
+      {pending ? 'Моля, изчакай…' : enabled ? 'Изключи известията' : 'Включи известията'}
     </button>
     {message}
   </>
-  return <Modal title="Искаш ли известия?" onClose={() => { if (!pending) onDone() }}
+  return <Modal title="Разрешаваш ли известия?" onClose={() => { if (!pending) onDone() }}
     subheading="Ще получаваш известия само за новини по избраните от теб интереси. Абонаментът важи за този браузър и след изход.">
     <div className="profile-actions">
-      <button className="button button-primary" disabled={pending} onClick={() => enabled ? onDone() : change(true)}>Да, искам</button>
+      <button className="button button-primary" disabled={pending} onClick={() => enabled ? onDone() : change(true)}>
+        {pending ? 'Моля, изчакай…' : 'Разреши известията'}
+      </button>
       <button className="button button-outline" disabled={pending} onClick={() => enabled ? change(false) : onDone()}>
         {enabled ? 'Изключи известията' : error ? 'Продължи' : 'Не, благодаря'}
       </button>
