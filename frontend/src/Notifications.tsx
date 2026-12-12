@@ -26,7 +26,10 @@ function loadSDK() {
       const browser = window as Window & { OneSignalDeferred?: ((sdk: SDK) => void)[] }
       const script = document.createElement('script')
       script.src = 'https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js'
-      script.onerror = reject
+      script.onerror = () => {
+        loading = undefined
+        reject(new Error('SDK unavailable'))
+      }
       browser.OneSignalDeferred ??= []
       browser.OneSignalDeferred.push(sdk => {
         sdk.init({ appId, allowLocalhostAsSecureOrigin: true }).then(() => resolve(sdk), reject)
@@ -99,6 +102,7 @@ export function Notifications({ onDone, pendingEmail }: { onDone?: () => void; p
   }, [user?.id, onDone])
 
   async function change(enable: boolean) {
+    let failure = 'Браузърът не успя да промени разрешението за известия.'
     setPending(true)
     setError('')
     try {
@@ -112,22 +116,27 @@ export function Notifications({ onDone, pendingEmail }: { onDone?: () => void; p
         if (permission === 'denied') return setError('Известията са блокирани. Разреши ги от настройките на сайта в браузъра и опитай отново.')
         if (permission !== 'granted') return setError('Не е дадено разрешение. Известията остават изключени.')
       }
+      failure = 'OneSignal не се зареди. Провери връзката и блокиращите разширения.'
       const sdk = await Promise.race([
         loadSDK(),
         new Promise<never>((_, reject) => setTimeout(reject, 15000)),
       ])
       const push = sdk.User.PushSubscription
+      failure = 'OneSignal не потвърди промяната на абонамента. Опитай отново.'
       if (enable) {
-        await push.optIn()
-        for (let i = 0; i < 50 && (!push.id || !push.optedIn); i++) await new Promise(resolve => setTimeout(resolve, 100))
-        if (!push.optedIn || !push.id) throw new Error()
+        if (!push.optedIn) await push.optIn()
+        for (let i = 0; i < 150 && (!push.id || !push.optedIn); i++) await new Promise(resolve => setTimeout(resolve, 100))
+        if (!push.optedIn || !push.id) return setError('OneSignal не регистрира устройството. Провери дали сайтът разрешава известия и опитай отново.')
         if (pendingEmail) {
           localStorage.setItem(storageKey + ':pending:' + pendingEmail, push.id)
         } else if (user) {
           try {
             await setNewsDevice(push.id, true)
-          } catch {
-            await push.optOut()
+          } catch (reason) {
+            await push.optOut().catch(() => undefined)
+            if (reason && typeof reason === 'object' && 'code' in reason && reason.code === 'PGRST202') {
+              return setError('В Supabase липсва функцията set_news_device. Администраторът трябва да изпълни interests.sql.')
+            }
             return setError('Абонаментът не бе записан в Supabase. Опитай отново по-късно.')
           }
           localStorage.setItem(storageKey, user.id)
@@ -145,8 +154,15 @@ export function Notifications({ onDone, pendingEmail }: { onDone?: () => void; p
       }
       setEnabled(enable)
       onDone?.()
-    } catch {
-      setError('Промяната не е потвърдена. Презареди страницата и опитай отново.')
+    } catch (reason) {
+      const detail = reason instanceof Error ? reason.message : String(reason)
+      if (/origin|domain|only.*allowed/i.test(detail)) {
+        setError(`Адресът на сайта в OneSignal трябва да е ${location.origin}.`)
+      } else if (/service.worker|OneSignalSDKWorker|MIME/i.test(detail)) {
+        setError('Браузърът не успя да зареди /OneSignalSDKWorker.js от сайта.')
+      } else {
+        setError(failure)
+      }
     } finally {
       setPending(false)
     }

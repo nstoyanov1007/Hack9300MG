@@ -2,3 +2,6 @@
 !/supabase/functions/
 /supabase/functions/.env*
 database_prompt.txt
+
+# Local Netlify folder
+.netlify
