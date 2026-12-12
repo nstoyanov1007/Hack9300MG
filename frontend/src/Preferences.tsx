@@ -1,4 +1,4 @@
-import { BookOpen, Check, ChevronRight, LogOut, Moon, Palette, Sparkles, Sun, UserCheck, UserRound, X } from 'lucide-react'
+import { Bell, BookOpen, Check, ChevronRight, LogOut, Moon, Palette, Sparkles, Sun, UserCheck, UserRound, X } from 'lucide-react'
 import { useState } from 'react'
 import { Notifications } from './Notifications'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
@@ -121,6 +121,12 @@ export function Profile() {
         </dl>
       </section>
       <div className="profile-side">
+        <section className="panel" aria-labelledby="profile-notifications-title">
+          <SectionTitle title="Известия" icon={Bell} id="profile-notifications-title" />
+          <div className="profile-panel-body">
+            <Notifications key={user.id} />
+          </div>
+        </section>
         <section className="panel" aria-labelledby="profile-appearance-title">
           <SectionTitle title="Външен вид" icon={Palette} id="profile-appearance-title" />
           <div className="profile-panel-body">
@@ -129,7 +135,6 @@ export function Profile() {
               <button aria-pressed={mode === 'dark'} onClick={() => setMode('dark')}><Moon size={16} />Тъмен</button>
             </div>
             {canManageAppearance(user.role) && <TextLink to="/administracia">Цветова гама на портала</TextLink>}
-            <Notifications />
           </div>
         </section>
         <section className="panel" aria-labelledby="profile-interests-title">
