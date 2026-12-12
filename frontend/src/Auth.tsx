@@ -6,6 +6,7 @@ import { demoSignInAs } from './demo'
 import { accountTypeLabels, hasTeachingSchedule, roleLabels, type AccountType, type Registration, type Role, type SchoolOption } from './model'
 import { usePortal, useResource } from './state'
 import { NoticeError } from './supabaseApi'
+import { Notifications } from './Notifications'
 import { ErrorState, NoticeState } from './ui'
 import { passwordRequirements, validateLogin, validateRegistration, type AuthErrors } from './validation'
 
@@ -23,6 +24,8 @@ export function Auth({ signup = false }: { signup?: boolean }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [pending, setPending] = useState(false)
+  const [askPush, setAskPush] = useState(false)
+  const [pendingEmail, setPendingEmail] = useState('')
   const [showPasswords, setShowPasswords] = useState(false)
   const [accountType, setAccountType] = useState<AccountType>('student')
   const [homeroom, setHomeroom] = useState(false)
@@ -69,10 +72,15 @@ export function Auth({ signup = false }: { signup?: boolean }) {
     try {
       const session = signup ? await api.register(fields) : await api.login({ email: fields.email, password: fields.password })
       setUser(session)
-      // Учителят без одобрение отива на началото, където вижда, че заявката чака
-      navigate(signup && session.role !== 'guest' ? '/interesi' : '/', { replace: true })
+      setPendingEmail('')
+      if (signup) setAskPush(true)
+      else navigate('/', { replace: true })
     } catch (reason) {
-      if (reason instanceof NoticeError) setNotice(reason.message)
+      if (reason instanceof NoticeError) {
+        setNotice(reason.message)
+        setPendingEmail(fields.email)
+        if (signup) setAskPush(true)
+      }
       else setError(errorText(reason))
       setPending(false)
     }
@@ -97,6 +105,10 @@ export function Auth({ signup = false }: { signup?: boolean }) {
   }
 
   return <main className="auth-page">
+    {askPush && <Notifications pendingEmail={pendingEmail} onDone={() => {
+      setAskPush(false)
+      if (!notice) navigate(user?.role === 'guest' ? '/' : '/interesi', { replace: true })
+    }} />}
     <aside className="auth-visual">
       <div className="auth-brand"><span className="brand-mark"><BookOpen size={23} /></span><strong>Училищен портал</strong></div>
       <div className="auth-visual-art" aria-hidden="true" />

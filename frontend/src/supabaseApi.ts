@@ -103,8 +103,8 @@ function authError(error: AuthError): Error {
     email_exists: 'Вече има профил с този имейл.',
     email_not_confirmed: 'Потвърди имейла си, преди да влезеш.',
     weak_password: 'Паролата е твърде слаба.',
-    over_request_rate_limit: 'Твърде много опити. Изчакай и опитай отново.',
-    over_email_send_rate_limit: 'Твърде много опити. Изчакай и опитай отново.',
+    over_request_rate_limit: 'Твърде много заявки. Изчакай поне минута, преди да опиташ отново.',
+    over_email_send_rate_limit: 'Достигнат е лимитът за изпращане на имейли. Провери пощата си и папка „Спам“. Ако няма писмо, опитай по-късно.',
   }
   return new Error(messages[error.code ?? ''] ?? 'Услугата е временно недостъпна. Опитай отново.')
 }
@@ -371,6 +371,11 @@ function storedAccent(): Accent {
 // ---------------------------------------------------------------------
 // API за страниците: същите функции и типове като в api.ts
 // ---------------------------------------------------------------------
+
+export async function setNewsDevice(device: string, enabled: boolean) {
+  const { error } = await db().rpc('set_news_device', { device, enabled })
+  if (error) throw error
+}
 
 export const supabaseApi = {
   async school(signal?: AbortSignal): Promise<School> {

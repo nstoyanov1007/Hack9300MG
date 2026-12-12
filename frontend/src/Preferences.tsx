@@ -1,5 +1,6 @@
 import { BookOpen, Check, ChevronRight, LogOut, Moon, Palette, Sparkles, Sun, UserCheck, UserRound, X } from 'lucide-react'
 import { useState } from 'react'
+import { Notifications } from './Notifications'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { api, errorText, isDemo } from './api'
 import { canManageAppearance, formatNewsDate, initials, palettes, roleLabels, type Accent, type RoleRequest } from './model'
@@ -128,6 +129,7 @@ export function Profile() {
               <button aria-pressed={mode === 'dark'} onClick={() => setMode('dark')}><Moon size={16} />Тъмен</button>
             </div>
             {canManageAppearance(user.role) && <TextLink to="/administracia">Цветова гама на портала</TextLink>}
+            <Notifications />
           </div>
         </section>
         <section className="panel" aria-labelledby="profile-interests-title">
