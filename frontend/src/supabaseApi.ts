@@ -349,6 +349,11 @@ function storedAccent(): Accent {
 // API за страниците: същите функции и типове като в api.ts
 // ---------------------------------------------------------------------
 
+export async function setNewsDevice(device: string, enabled: boolean) {
+  const { error } = await db().rpc('set_news_device', { device, enabled })
+  if (error) throw error
+}
+
 export const supabaseApi = {
   async school(signal?: AbortSignal): Promise<School> {
     const [schools, interests, subjects] = await Promise.all([

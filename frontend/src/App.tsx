@@ -10,6 +10,7 @@ import { Catalog, NewsPage } from './Catalog'
 import { Dashboard } from './Dashboard'
 import { canManageAppearance, initials } from './model'
 import { People } from './People'
+import { PendingNotifications } from './Notifications'
 import { Administration, Interests, LogoutButton, Profile } from './Preferences'
 import { Schedule } from './Schedule'
 import { usePortal } from './state'
@@ -169,7 +170,7 @@ function PortalShell() {
           </details>}
         </div>
       </header>
-      <main className="workspace-content" id="main-content" tabIndex={-1}><Outlet /></main>
+      <main className="workspace-content" id="main-content" tabIndex={-1}><PendingNotifications /><Outlet /></main>
     </div>
   </div>
 }

@@ -1,2 +1,4 @@
-supabase
+/supabase/*
+!/supabase/functions/
+/supabase/functions/.env*
 database_prompt.txt
