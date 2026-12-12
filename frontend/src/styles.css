@@ -1049,6 +1049,15 @@ kbd {
 .week-lesson small svg { opacity: .8; }
 .lesson-detail { font-size: 10px; font-weight: 600; opacity: .75; }
 .week-activity { background: var(--tint); }
+.week-event { background: color-mix(in srgb, #3db7ff 16%, var(--surface)); }
+.activity-kind { display: block; color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+.day-activities .activity-kind { margin-top: 0; }
+
+/* Записване за школа/събитие (карта и подробности) */
+/* position + z-index: над .entry-open::after, което прави цялата карта да се отваря с клик */
+.enroll-control { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.enroll-badge { display: inline-flex; align-items: center; gap: 4px; margin-inline-end: auto; color: var(--accent-ink); font-size: 13px; font-weight: 800; }
+.detail-footer { margin-top: 14px; }
 
 .week-activity-heading, .day-activities h2 {
   padding: 10px 13px;

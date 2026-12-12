@@ -1,8 +1,8 @@
 import {
-  ArrowRight, ArrowUpRight, BookOpen, Bot, CalendarDays, Camera, ChessKnight, ChevronDown, CircleAlert, Clapperboard,
+  ArrowRight, ArrowUpRight, BookOpen, Bot, CalendarDays, Camera, Check, ChessKnight, ChevronDown, CircleAlert, Clapperboard,
   Clock3, Code, Cpu, Dribbble, Drama, Earth, FlaskConical, Footprints, GraduationCap, HeartHandshake, Landmark,
   Languages, Leaf, LoaderCircle, MailCheck, MapPin, MessagesSquare, Music2, Newspaper, Palette, PenTool, Search,
-  Sigma, Tag, Telescope, Trash2, Trophy, Volleyball, X, type LucideIcon,
+  Plus, Sigma, Tag, Telescope, Trash2, Trophy, Volleyball, X, type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
@@ -219,7 +219,23 @@ export function DeleteActivityButton({ entry, onDeleted, onError }: {
   </button>
 }
 
-export function ContentCard({ entry, onOpen, action }: { entry: Content; onOpen: () => void; action?: ReactNode }) {
+// Записване за школа/събитие (пазят се в базата; виж Catalog.tsx)
+export function EnrollControl({ entry, joined, busy, onToggle }: {
+  entry: Activity; joined: boolean; busy: boolean; onToggle: () => void
+}) {
+  const what = entry.kind === 'event' ? 'събитието' : 'школата'
+  return <div className="enroll-control">
+    {joined && <span className="enroll-badge"><Check size={15} aria-hidden="true" />Записан</span>}
+    <button type="button" className={`button button-small ${joined ? 'button-outline' : 'button-primary'}`} disabled={busy}
+      aria-label={`${joined ? 'Отпиши се от' : 'Запиши се за'} ${what} „${entry.title}“`} onClick={onToggle}>
+      {joined ? 'Отпиши се' : <><Plus size={15} aria-hidden="true" />Запиши се</>}
+    </button>
+  </div>
+}
+
+export function ContentCard({ entry, onOpen, action, footer }: {
+  entry: Content; onOpen: () => void; action?: ReactNode; footer?: ReactNode
+}) {
   const { school } = usePortal()
   const interest = school?.interests.find((topic) => topic.id === entry.interestIds[0])
   const { tone } = interestLook(interest)
@@ -238,6 +254,7 @@ export function ContentCard({ entry, onOpen, action }: { entry: Content; onOpen:
       <h3><button className="entry-open" onClick={onOpen}>{entry.title}<ArrowUpRight size={18} aria-hidden="true" /></button></h3>
       <p className="entry-summary">{entry.summary}</p>
       {'location' in entry && entry.location && <p className="entry-location"><MapPin size={15} aria-hidden="true" />{entry.location}</p>}
+      {footer}
     </div>
   </article>
 }
@@ -269,7 +286,7 @@ export function Modal({ title, subheading, onClose, children }: {
   </dialog>
 }
 
-export function ContentDetails({ entry, onClose }: { entry: Content; onClose: () => void }) {
+export function ContentDetails({ entry, onClose, footer }: { entry: Content; onClose: () => void; footer?: ReactNode }) {
   const { school } = usePortal()
   const subtitle = 'publishedAt' in entry
     ? formatNewsDate(entry.publishedAt)
@@ -284,5 +301,6 @@ export function ContentDetails({ entry, onClose }: { entry: Content; onClose: ()
     </dl>}
     <div className="chip-row">{school?.interests.filter((interest) => entry.interestIds.includes(interest.id))
       .map((interest) => <InterestChip key={interest.id} interest={interest} />)}</div>
+    {footer && <div className="detail-footer">{footer}</div>}
   </Modal>
 }

@@ -1,14 +1,14 @@
 import { CalendarDays, Check, ChevronDown, Filter, Newspaper, Plus, Search } from 'lucide-react'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { api } from './api'
+import { api, errorText } from './api'
 import {
   canPublish, containsTerms, formatNewsDate, matchesInterests, newestFirst, searchTerms,
-  type ActivityKind, type Content, type Interest, type News,
+  type Activity, type ActivityKind, type Content, type Interest, type News,
 } from './model'
 import { PublishDialog } from './Publish'
 import { usePortal, useResource } from './state'
-import { canDelete, ContentCard, ContentDetails, DeleteActivityButton, ErrorState, InterestIcon, interestLook, Loading, PageHeading, StateMessage, TextLink } from './ui'
+import { canDelete, ContentCard, ContentDetails, DeleteActivityButton, EnrollControl, ErrorState, InterestIcon, interestLook, Loading, PageHeading, StateMessage, TextLink } from './ui'
 
 export function Catalog({ kind }: { kind: ActivityKind }) {
   const { school, user } = usePortal()
@@ -20,7 +20,40 @@ export function Catalog({ kind }: { kind: ActivityKind }) {
   const [adding, setAdding] = useState(false)
   const [saved, setSaved] = useState('')
   const [deleteError, setDeleteError] = useState('')
+  // Записване: промените се виждат веднага, а при грешка се връщат обратно
+  const [joinedChanges, setJoinedChanges] = useState<Record<string, boolean>>({})
+  const [busy, setBusy] = useState<string[]>([])
+  // За събития се записва всеки влязъл; за школи - само учениците (базата проверява същото)
+  const canEnroll = kind === 'event' ? Boolean(user) : user?.role === 'student'
   const result = useResource(kind, (signal) => api.activities(kind, signal))
+
+  function isJoined(entry: Activity) {
+    return joinedChanges[entry.id] ?? Boolean(entry.joined)
+  }
+
+  async function toggleJoin(entry: Activity) {
+    const next = !isJoined(entry)
+    setJoinedChanges((changes) => ({ ...changes, [entry.id]: next }))
+    setBusy((ids) => [...ids, entry.id])
+    setDeleteError('')
+    try {
+      await api.setEnrolled(entry, next)
+      setSaved(next
+        ? `Записа се за „${entry.title}“. Ще го видиш в програмата си.`
+        : `Отписа се от „${entry.title}“.`)
+    } catch (reason) {
+      setJoinedChanges((changes) => ({ ...changes, [entry.id]: !next }))
+      setSaved('')
+      setDeleteError(errorText(reason))
+    } finally {
+      setBusy((ids) => ids.filter((id) => id !== entry.id))
+    }
+  }
+
+  function enrollControl(entry: Activity) {
+    return canEnroll ? <EnrollControl entry={entry} joined={isJoined(entry)} busy={busy.includes(entry.id)}
+      onToggle={() => void toggleJoin(entry)} /> : undefined
+  }
   const terms = searchTerms(query)
   const interestIds = user?.interestIds ?? []
 
@@ -81,6 +114,7 @@ export function Catalog({ kind }: { kind: ActivityKind }) {
       </div>
       {items.length ? <div className="entry-grid">
         {items.map((entry) => <ContentCard key={entry.id} entry={entry} onOpen={() => setDetail(entry)}
+          footer={enrollControl(entry)}
           action={canDelete(entry, user) && <DeleteActivityButton entry={entry}
             onError={(message) => { setSaved(''); setDeleteError(message) }}
             onDeleted={() => {
@@ -96,7 +130,8 @@ export function Catalog({ kind }: { kind: ActivityKind }) {
             description="Промени търсенето или избери друг интерес." />}
       </div>}
     </>}
-    {detail && <ContentDetails entry={detail} onClose={() => setDetail(undefined)} />}
+    {detail && <ContentDetails entry={detail} onClose={() => setDetail(undefined)}
+      footer={'kind' in detail ? enrollControl(detail) : undefined} />}
     {adding && <PublishDialog kind={kind} onClose={() => setAdding(false)}
       onSaved={() => { setSaved(kind === 'event' ? 'Събитието е публикувано.' : 'Школата е публикувана.'); result.retry() }} />}
   </>

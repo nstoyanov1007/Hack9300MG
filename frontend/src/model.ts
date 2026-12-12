@@ -161,6 +161,12 @@ export interface Activity extends Entry {
   contact: string
   // person id на организатора (събитие) или учителя (школа): той може да го изтрие
   ownerId?: string
+  // влезлият потребител е записан
+  joined?: boolean
+  // школа: кога се събира всяка седмица (day: 1 = понеделник)
+  meetings?: { day: number; start: string; end: string }[]
+  // събитие: кога свършва
+  endTime?: string
 }
 
 // Цветовете, които ученикът е избрал за предметите: subjectId -> '#RRGGBB'
@@ -211,6 +217,7 @@ export interface ClubDraft {
 
 export interface ActivitySession {
   id: string
+  kind: ActivityKind
   date: string
   title: string
   startsAt: string

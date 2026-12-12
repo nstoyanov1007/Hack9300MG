@@ -88,13 +88,14 @@ function WeekTable({ dates, today, lessons, activities, teaching, colors, onDay 
       })}</tbody>
       {byActivityTime.size > 0 && <tbody>
         <tr><th colSpan={dates.length + 1} className="week-activity-heading" scope="rowgroup">
-          <Sparkles size={16} aria-hidden="true" /> Моите извънкласни дейности
+          <Sparkles size={16} aria-hidden="true" /> Моите школи и събития
         </th></tr>
         {[...byActivityTime.keys()].sort().map((time) => <tr key={time}>
           <th scope="row" className="week-period"><small>{time}</small></th>
           {dates.map((day) => <td key={day} className={day === today ? 'week-today' : undefined}>
             {byActivityTime.get(time)?.filter((activity) => activity.date === day).map((activity) => (
-              <div className="week-lesson week-activity" key={activity.id}>
+              <div className={`week-lesson week-activity${activity.kind === 'event' ? ' week-event' : ''}`} key={activity.id}>
+                {activity.kind === 'event' && <small className="activity-kind">Събитие</small>}
                 <strong>{activity.title}</strong>
                 {activity.contact && <small>{activity.contact}</small>}
                 <small><MapPin size={13} aria-hidden="true" />{activity.location}</small>
@@ -109,11 +110,14 @@ function WeekTable({ dates, today, lessons, activities, teaching, colors, onDay 
 
 function DayActivities({ activities }: { activities: ActivitySession[] }) {
   return <section className="day-activities" aria-labelledby="day-activities-title">
-    <h2 id="day-activities-title"><Sparkles size={17} aria-hidden="true" /> Моите извънкласни дейности</h2>
+    <h2 id="day-activities-title"><Sparkles size={17} aria-hidden="true" /> Моите школи и събития</h2>
     <ul>{[...activities].sort((a, b) => a.startsAt.localeCompare(b.startsAt)).map((activity) => (
       <li key={activity.id}>
         <strong className="activity-time">{timeRange(activity)}</strong>
-        <div><strong>{activity.title}</strong>{activity.contact && <small>{activity.contact}</small>}</div>
+        <div>
+          {activity.kind === 'event' && <small className="activity-kind">Събитие</small>}
+          <strong>{activity.title}</strong>{activity.contact && <small>{activity.contact}</small>}
+        </div>
         <small><MapPin size={14} aria-hidden="true" />{activity.location}</small>
       </li>
     ))}</ul>
@@ -145,7 +149,7 @@ export function Schedule() {
   const { search, hash } = useLocation()
   const navigate = useNavigate()
   const [selectedDate, setSelectedDate] = useState(today)
-  const [includeActivities, setIncludeActivities] = useState(false)
+  const [includeActivities, setIncludeActivities] = useState(true)
   const dayView = hash !== '#sedmica' && new URLSearchParams(search).get('gledka') !== 'sedmica'
   const from = dayView ? selectedDate : mondayOf(selectedDate)
   const to = dayView ? selectedDate : addDays(from, 6)
@@ -159,7 +163,8 @@ export function Schedule() {
   const viewClassId = mine ? null : shown || null
   const teachingView = mine && teaching
   const ready = mine ? teaching || Boolean(user?.classId) : Boolean(viewClassId)
-  const showActivities = mine && student && includeActivities
+  // школите и събитията, за които човекът е записан (ученик или учител, в своята програма)
+  const showActivities = mine && hasOwn && includeActivities
   // Само ученикът в своята програма избира цветове; другите изгледи са с цветовете по подразбиране
   const subjectColors = useSubjectColors()
   const ownColors = mine && student
@@ -205,10 +210,10 @@ export function Schedule() {
             aria-controls="subject-colors-panel" onClick={() => setEditingColors(!editingColors)}>
             <Palette size={16} aria-hidden="true" />Цветове
           </button>}
-          {mine && student && <label className="schedule-activities-check">
+          {mine && hasOwn && <label className="schedule-activities-check">
             <input type="checkbox" checked={includeActivities}
               onChange={(event) => setIncludeActivities(event.target.checked)} />
-            Покажи моите извънкласни дейности
+            Покажи школите и събитията, за които съм записан
           </label>}
           <div className="segmented" aria-label="Изглед на програмата">
             <button type="button" aria-pressed={dayView} onClick={() => setView('day')}>Ден</button>
@@ -234,11 +239,11 @@ export function Schedule() {
       {!dayView && ready && result.value && !lessons.length && !activities.length &&
         <StateMessage title="Няма учебни часове за тази седмица." icon={CalendarDays} />}
       {showActivities && <>
-        {activityResult.loading && <Loading label="Зареждане на извънкласните дейности…" />}
+        {activityResult.loading && <Loading label="Зареждане на школите и събитията…" />}
         {activityResult.error && <ErrorState message={activityResult.error} retry={activityResult.retry} />}
         {dayView && activities.length > 0 && <DayActivities activities={activities} />}
         {activityResult.value && !activities.length && <p className="schedule-empty-activities" role="status">
-          Няма записани извънкласни дейности за {dayView ? 'този ден' : 'тази седмица'}.
+          Нямаш записани школи и събития за {dayView ? 'този ден' : 'тази седмица'}.
         </p>}
       </>}
     </section>

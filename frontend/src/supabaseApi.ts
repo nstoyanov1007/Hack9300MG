@@ -330,6 +330,37 @@ interface ClubPeriod {
   rooms: { name: string } | null
 }
 
+// person_id на влезлия потребител (null без вход)
+async function myPersonId(signal?: AbortSignal): Promise<number | null> {
+  const { data: { session } } = await db().auth.getSession()
+  if (!session) return null
+  const [row] = await rows<{ person_id: number }>(withSignal(db().from('users')
+    .select('person_id').eq('user_id', session.user.id), signal))
+  return row?.person_id ?? null
+}
+
+// Продължителност на събитие от базата ('01:30:00') -> минути; без продължителност - 1 час
+function intervalMinutes(value: string | null): number {
+  const match = value?.match(/^(\d+):(\d{2})/)
+  return match ? Number(match[1]) * 60 + Number(match[2]) : 60
+}
+
+interface EventRow {
+  event_id: number; title: string; description: string | null; start_time: string; duration: string | null
+  organiser_id: number | null; images: ImageRow; rooms: { name: string } | null; persons: Name
+  event_interests: { interest_id: number }[]
+}
+
+const eventColumns = 'event_id, title, description, start_time, duration, organiser_id, images(url, alt_text), rooms(name), ' +
+  'persons(first_name, last_name), event_interests(interest_id)'
+
+// Дата, начало и край на събитието по часовото време в София
+function eventTimes(entry: EventRow): { date: string; start: string; end: string } {
+  const start = new Date(entry.start_time)
+  const time = sofiaTime.format(start)
+  return { date: sofiaDate.format(start), start: time, end: addMinutes(time, intervalMinutes(entry.duration)) }
+}
+
 // Новите школи имат начален час и продължителност; старите - номер на учебен час
 function clubTimes(period: ClubPeriod): [string, string] {
   if (period.start_time && period.duration_min) {
@@ -599,11 +630,17 @@ export const supabaseApi = {
     return teacherSchedule(Number(userId), from, to, signal)
   },
 
+  // Школите (всяка седмица) и събитията, за които човекът е записан, между from и to
   async enrolledActivities(userId: string, from: string, to: string, signal?: AbortSignal): Promise<ActivitySession[]> {
-    const memberships = await rows<{ group_id: number }>(withSignal(db().from('student_groups')
-      .select('group_id').eq('student_id', Number(userId)), signal))
-    if (!memberships.length) return []
-    const clubs = await rows<ClubRow>(withSignal(clubsQuery().in('group_id', memberships.map((entry) => entry.group_id)), signal))
+    const [memberships, participations] = await Promise.all([
+      rows<{ group_id: number }>(withSignal(db().from('student_groups')
+        .select('group_id').eq('student_id', Number(userId)), signal)),
+      rows<{ events: EventRow | null }>(withSignal(db().from('event_participants')
+        .select(`events(${eventColumns})`).eq('person_id', Number(userId)), signal)),
+    ])
+    const clubs = memberships.length
+      ? await rows<ClubRow>(withSignal(clubsQuery().in('group_id', memberships.map((entry) => entry.group_id)), signal))
+      : []
 
     const sessions: ActivitySession[] = []
     for (let date = from; date <= to; date = addDays(date, 1)) {
@@ -611,12 +648,21 @@ export const supabaseApi = {
         for (const period of club.periods.filter((entry) => entry.day_of_week === dbDay(date))) {
           const [startsAt, endsAt] = clubTimes(period)
           sessions.push({
-            id: `${club.group_id}-${date}-${startsAt}`, date,
+            id: `club-${club.group_id}-${date}-${startsAt}`, kind: 'club', date,
             title: club.subjects?.subject_name ?? '', startsAt, endsAt,
             location: period.rooms?.name ?? '', contact: fullName(club.persons) || undefined,
           })
         }
       }
+    }
+    for (const { events: event } of participations) {
+      if (!event) continue
+      const { date, start, end } = eventTimes(event)
+      if (date < from || date > to) continue
+      sessions.push({
+        id: `event-${event.event_id}`, kind: 'event', date, title: event.title, startsAt: start, endsAt: end,
+        location: event.rooms?.name ?? '', contact: fullName(event.persons) || undefined,
+      })
     }
     return sessions
   },
@@ -670,31 +716,37 @@ export const supabaseApi = {
   },
 
   async activities(kind: ActivityKind, signal?: AbortSignal): Promise<Activity[]> {
+    const me = await myPersonId(signal)
     if (kind === 'event') {
-      const events = await rows<{
-        event_id: number; title: string; description: string | null; start_time: string; organiser_id: number | null
-        images: ImageRow; rooms: { name: string } | null; persons: Name
-        event_interests: { interest_id: number }[]; event_subjects: { subject_id: number }[]
-      }>(withSignal(db().from('events')
-        .select('event_id, title, description, start_time, organiser_id, images(url, alt_text), rooms(name), ' +
-          'persons(first_name, last_name), event_interests(interest_id), event_subjects(subject_id)')
-        .gte('start_time', schoolToday()).order('start_time'), signal))
+      const [events, mine] = await Promise.all([
+        rows<EventRow>(withSignal(db().from('events').select(eventColumns)
+          .gte('start_time', schoolToday()).order('start_time'), signal)),
+        me === null ? [] : rows<{ event_id: number }>(withSignal(db().from('event_participants')
+          .select('event_id').eq('person_id', me), signal)),
+      ])
+      const joined = new Set(mine.map((entry) => entry.event_id))
       return events.map((entry): Activity => {
-        const start = new Date(entry.start_time)
+        const { date, start, end } = eventTimes(entry)
         return {
           id: `event-${entry.event_id}`, kind: 'event', title: entry.title,
           summary: entry.description ? firstSentence(entry.description) : '', description: entry.description ?? '',
           ownerId: entry.organiser_id === null ? undefined : String(entry.organiser_id),
           ...imageFields(entry.images),
-          date: sofiaDate.format(start), time: sofiaTime.format(start),
+          date, time: start, endTime: end,
           location: entry.rooms?.name ?? '', contact: fullName(entry.persons),
           interestIds: entry.event_interests.map((tag) => String(tag.interest_id)),
-          subjectIds: entry.event_subjects.map((tag) => String(tag.subject_id)),
+          subjectIds: [],
+          joined: joined.has(entry.event_id),
         }
       })
     }
 
-    const clubs = await rows<ClubRow>(withSignal(clubsQuery(), signal))
+    const [clubs, mine] = await Promise.all([
+      rows<ClubRow>(withSignal(clubsQuery(), signal)),
+      me === null ? [] : rows<{ group_id: number }>(withSignal(db().from('student_groups')
+        .select('group_id').eq('student_id', me), signal)),
+    ])
+    const joined = new Set(mine.map((entry) => entry.group_id))
     return clubs.map((club): Activity => {
       const periods = [...club.periods].sort((a, b) =>
         a.day_of_week - b.day_of_week || clubTimes(a)[0].localeCompare(clubTimes(b)[0]))
@@ -711,8 +763,22 @@ export const supabaseApi = {
         location: periods[0]?.rooms?.name ?? '', contact: fullName(club.persons),
         interestIds: club.club_interests.map((tag) => String(tag.interest_id)),
         subjectIds: club.subjects ? [String(club.subjects.subject_id)] : [],
+        joined: joined.has(club.group_id),
+        meetings: periods.map((period) => {
+          const [start, end] = clubTimes(period)
+          return { day: period.day_of_week, start, end }
+        }),
       }
     })
+  },
+
+  // Записване / отписване: проверките (влязъл, с роля, предстоящо събитие) са в базата
+  async setEnrolled(activity: Activity, join: boolean): Promise<void> {
+    const id = Number(activity.id.replace(/^(event|club)-/, ''))
+    const { error } = activity.kind === 'club'
+      ? await db().rpc(join ? 'join_club' : 'leave_club', { p_group_id: id })
+      : await db().rpc(join ? 'join_event' : 'leave_event', { p_event_id: id })
+    if (error) throw publishError(error)
   },
 
   // Цветовете на предметите, които ученикът си е избрал (RLS: само неговите)
