@@ -9,6 +9,7 @@ import { Link } from 'react-router-dom'
 import { api, errorText } from './api'
 import {
   canManageAppearance, formatDay, formatNewsDate, type Activity, type Content, type Interest, type Lesson, type SubjectColors,
+  type User,
 } from './model'
 import { usePortal } from './state'
 
@@ -187,12 +188,44 @@ export function activityDate(entry: Activity): string {
     : entry.recurrence ?? ''
 }
 
-export function ContentCard({ entry, onOpen }: { entry: Content; onOpen: () => void }) {
+// Своето събитие/школа може да се изтрие; админите могат всяко (базата проверява същото)
+export function canDelete(entry: Content, user: User | null): boolean {
+  return 'kind' in entry && Boolean(entry.ownerId) &&
+    (entry.ownerId === user?.id || canManageAppearance(user?.role))
+}
+
+// Червеното кошче в ъгъла на картата
+export function DeleteActivityButton({ entry, onDeleted, onError }: {
+  entry: Activity; onDeleted: () => void; onError: (message: string) => void
+}) {
+  const [deleting, setDeleting] = useState(false)
+  const what = entry.kind === 'event' ? 'събитието' : 'школата'
+
+  async function remove() {
+    if (!confirm(`Да изтрия ли ${what} „${entry.title}“?`)) return
+    setDeleting(true)
+    try {
+      await api.deleteActivity(entry)
+      onDeleted()
+    } catch (reason) {
+      onError(errorText(reason))
+      setDeleting(false)
+    }
+  }
+
+  return <button type="button" className="entry-delete" disabled={deleting}
+    aria-label={`Изтрий ${what} „${entry.title}“`} title={`Изтрий ${what}`} onClick={() => void remove()}>
+    <Trash2 size={18} aria-hidden="true" />
+  </button>
+}
+
+export function ContentCard({ entry, onOpen, action }: { entry: Content; onOpen: () => void; action?: ReactNode }) {
   const { school } = usePortal()
   const interest = school?.interests.find((topic) => topic.id === entry.interestIds[0])
   const { tone } = interestLook(interest)
   const date = 'publishedAt' in entry ? formatNewsDate(entry.publishedAt) : activityDate(entry)
   return <article className="entry-card">
+    {action}
     <div className={`entry-media tone-${tone}`}>
       {entry.image ? <img src={entry.image} alt={entry.imageAlt ?? ''} loading="lazy" decoding="async" />
         : <div className="entry-graphic" aria-hidden="true"><InterestIcon interest={interest} size={62} /></div>}
@@ -236,27 +269,8 @@ export function Modal({ title, subheading, onClose, children }: {
   </dialog>
 }
 
-export function ContentDetails({ entry, onClose, onDeleted }: { entry: Content; onClose: () => void; onDeleted?: () => void }) {
-  const { school, user } = usePortal()
-  const [deleting, setDeleting] = useState(false)
-  const [error, setError] = useState('')
-  // Своето събитие/школа може да се изтрие; админите могат всяко (базата проверява същото)
-  const removable = Boolean(onDeleted) && 'kind' in entry && Boolean(entry.ownerId) &&
-    (entry.ownerId === user?.id || canManageAppearance(user?.role))
-
-  async function remove() {
-    if (!('kind' in entry) || !confirm(`Да изтрия ли „${entry.title}“?`)) return
-    setDeleting(true)
-    setError('')
-    try {
-      await api.deleteActivity(entry)
-      onDeleted?.()
-    } catch (reason) {
-      setError(errorText(reason))
-      setDeleting(false)
-    }
-  }
-
+export function ContentDetails({ entry, onClose }: { entry: Content; onClose: () => void }) {
+  const { school } = usePortal()
   const subtitle = 'publishedAt' in entry
     ? formatNewsDate(entry.publishedAt)
     : [activityDate(entry), entry.time].filter(Boolean).join(' · ')
@@ -270,11 +284,5 @@ export function ContentDetails({ entry, onClose, onDeleted }: { entry: Content; 
     </dl>}
     <div className="chip-row">{school?.interests.filter((interest) => entry.interestIds.includes(interest.id))
       .map((interest) => <InterestChip key={interest.id} interest={interest} />)}</div>
-    {removable && <div className="detail-actions">
-      <button type="button" className="button button-outline button-small" disabled={deleting} onClick={() => void remove()}>
-        <Trash2 size={16} aria-hidden="true" />{deleting ? 'Изтриване…' : 'Изтрий'}
-      </button>
-    </div>}
-    {error && <ErrorState message={error} />}
   </Modal>
 }

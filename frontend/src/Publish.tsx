@@ -65,6 +65,24 @@ function toggle(list: string[], id: string) {
   return list.includes(id) ? list.filter((entry) => entry !== id) : [...list, id]
 }
 
+// Интересите като чипове (събития и школи); по тях учениците филтрират
+function InterestPicker({ value, onChange, error, required = false }: {
+  value: string[]; onChange: (value: string[]) => void; error?: string; required?: boolean
+}) {
+  const { school } = usePortal()
+  return <fieldset className="publish-field publish-chips" aria-invalid={Boolean(error)}
+    aria-describedby={error ? 'publish-interests-error' : undefined}>
+    <legend>Интереси{required && <span className="publish-required"> (поне един)</span>}</legend>
+    <div>{school?.interests.map((interest) => <label key={interest.id} className="publish-chip">
+      <input type="checkbox" checked={value.includes(interest.id)}
+        onChange={() => onChange(toggle(value, interest.id))} />
+      <span className={`publish-chip-icon tone-${interestLook(interest).tone}`}><InterestIcon interest={interest} size={14} /></span>
+      {interest.label}
+    </label>)}</div>
+    {error && <p className="field-error" id="publish-interests-error">{error}</p>}
+  </fieldset>
+}
+
 function EventForm({ onDone }: { onDone: () => void }) {
   const { school, today } = usePortal()
   const [title, setTitle] = useState('')
@@ -127,15 +145,7 @@ function EventForm({ onDone }: { onDone: () => void }) {
       </Field>
     </div>
     <Field label="Стая" id="publish-room"><RoomSelect value={roomId} onChange={setRoomId} /></Field>
-    <fieldset className="publish-field publish-chips">
-      <legend>Интереси</legend>
-      <div>{school?.interests.map((interest) => <label key={interest.id} className="publish-chip">
-        <input type="checkbox" checked={interestIds.includes(interest.id)}
-          onChange={() => setInterestIds(toggle(interestIds, interest.id))} />
-        <span className={`publish-chip-icon tone-${interestLook(interest).tone}`}><InterestIcon interest={interest} size={14} /></span>
-        {interest.label}
-      </label>)}</div>
-    </fieldset>
+    <InterestPicker value={interestIds} onChange={setInterestIds} />
     <fieldset className="publish-field publish-chips">
       <legend>Предмети</legend>
       <div>{school?.subjects.map((subject) => <label key={subject.id} className="publish-chip">
@@ -154,6 +164,7 @@ function ClubForm({ onDone }: { onDone: () => void }) {
   const [description, setDescription] = useState('')
   const [roomId, setRoomId] = useState('')
   const [slots, setSlots] = useState([{ day: 2, period: 8 }])
+  const [interestIds, setInterestIds] = useState<string[]>([])
   const [photo, setPhoto] = useState<Photo>()
   const [errors, setErrors] = useState<Errors>({})
   const [error, setError] = useState('')
@@ -168,12 +179,13 @@ function ClubForm({ onDone }: { onDone: () => void }) {
     const found: Errors = {}
     if (name.trim().length < 3) found.name = 'Въведи име на школата (поне 3 знака).'
     if (new Set(slots.map((slot) => `${slot.day}-${slot.period}`)).size !== slots.length) found.slots = 'Един и същ час е избран два пъти.'
+    if (!interestIds.length) found.interests = 'Избери поне един интерес, за да намират учениците школата.'
     setErrors(found)
     if (Object.keys(found).length) return
     setPending(true)
     setError('')
     try {
-      await api.createClub({ name: name.trim(), description: description.trim(), roomId, slots, photo })
+      await api.createClub({ name: name.trim(), description: description.trim(), roomId, slots, interestIds, photo })
       onDone()
     } catch (reason) {
       setError(errorText(reason))
@@ -210,6 +222,8 @@ function ClubForm({ onDone }: { onDone: () => void }) {
       </button>
     </fieldset>
     <Field label="Стая" id="publish-room"><RoomSelect value={roomId} onChange={setRoomId} /></Field>
+    <InterestPicker value={interestIds} required error={errors.interests}
+      onChange={(next) => { setInterestIds(next); if (next.length) setErrors({ ...errors, interests: '' }) }} />
     <div className="publish-field"><span className="publish-label">Снимка</span><PhotoPicker photo={photo} onChange={setPhoto} /></div>
     {error && <ErrorState message={error} />}
     <button type="submit" className="button button-primary" disabled={pending}>{pending ? 'Запазване…' : 'Публикувай школата'}</button>

@@ -86,6 +86,13 @@ export interface Subject {
   label: string
 }
 
+// Училище в списъка при регистрация, с неговите класове
+export interface SchoolOption {
+  id: string
+  name: string
+  classes: SchoolClass[]
+}
+
 export interface School {
   name: string
   year: string
@@ -191,6 +198,8 @@ export interface ClubDraft {
   description: string
   roomId: string
   slots: { day: number; period: number }[]
+  // по тях учениците филтрират школите ("Само моите интереси")
+  interestIds: string[]
   photo?: Photo
 }
 
@@ -214,9 +223,20 @@ export interface Credentials {
 export interface Registration extends Credentials {
   name: string
   accountType: AccountType
+  schoolId: string
   // Ученик: своят клас. Учител: класът, на който е класен ръководител ('' = не е класен).
   classId: string
   adminCode: string
+}
+
+// Случайно id (UUID v4). crypto.randomUUID има само на https:// и localhost,
+// а getRandomValues работи и когато сайтът е отворен през IP адрес (http://192.168…).
+export function randomId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
 export const schoolZone = 'Europe/Sofia'

@@ -1,4 +1,4 @@
-import type { Credentials, Registration } from './model'
+import type { Credentials, Registration, SchoolOption } from './model'
 
 export const emailPattern = /^[a-z\d.!#$%&'*+/=?^_`{|}~-]+@(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z]{2,63}$/i
 const passwordPattern = /^(?=.*\p{Lu})(?=.*\p{Ll})(?=.*[0-9])\S{8,128}$/u
@@ -11,6 +11,7 @@ export interface AuthErrors {
   email?: string
   password?: string
   confirmation?: string
+  schoolId?: string
   classId?: string
   adminCode?: string
 }
@@ -29,11 +30,11 @@ export function validateLogin({ email, password }: Credentials): AuthErrors {
   return errors
 }
 
-// homeroom: учителят е отбелязал, че е класен ръководител
+// schools: училищата от списъка; homeroom: учителят е отбелязал, че е класен ръководител
 export function validateRegistration(
   fields: Registration,
   confirmation: string,
-  classIds: string[],
+  schools: SchoolOption[],
   homeroom: boolean,
 ): AuthErrors {
   const errors = validateLogin(fields)
@@ -43,14 +44,20 @@ export function validateRegistration(
   if (!confirmation || fields.password !== confirmation) {
     errors.confirmation = 'Двете пароли трябва да съвпадат.'
   }
-  if (fields.accountType === 'student' && !classIds.includes(fields.classId)) {
+  const school = schools.find((entry) => entry.id === fields.schoolId)
+  if (!school) {
+    errors.schoolId = 'Избери своето училище.'
+  }
+  // Училище, чиито класове още не са въведени: регистрация без клас
+  const classIds = school?.classes.map((entry) => entry.id) ?? []
+  if (fields.accountType === 'student' && classIds.length && !classIds.includes(fields.classId)) {
     errors.classId = 'Избери своя клас.'
   }
-  if (fields.accountType !== 'student' && homeroom && !classIds.includes(fields.classId)) {
+  if (fields.accountType !== 'student' && homeroom && classIds.length && !classIds.includes(fields.classId)) {
     errors.classId = 'Избери класа, на който си класен ръководител.'
   }
   if (fields.accountType === 'admin_teacher' && fields.adminCode.replace(/[^0-9a-z]/gi, '').length < 8) {
-    errors.adminCode = 'Въведи кода, който получи от администратора.'
+    errors.adminCode = 'Въведи админ паролата на училището.'
   }
   return errors
 }

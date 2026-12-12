@@ -64,8 +64,12 @@ export function PortalProvider({ children }: { children: ReactNode }) {
   const sessionRevision = useRef(0)
   const pendingPreferences = useRef(Promise.resolve())
   const user = changedUser === undefined ? boot.value?.user ?? null : changedUser
+  // След вход/изход училището се зарежда наново: всеки вижда своето училище
+  const userSchool = useResource(`school-${changedUser === undefined ? 'boot' : changedUser?.id ?? 'guest'}`,
+    (signal) => changedUser === undefined ? Promise.resolve(undefined) : api.school(signal))
   const [changedAccent, setAccent] = useState<Accent>()
-  const school = boot.value && { ...boot.value.school, accent: changedAccent ?? boot.value.school.accent }
+  const baseSchool = userSchool.value ?? boot.value?.school
+  const school = baseSchool && { ...baseSchool, accent: changedAccent ?? baseSchool.accent }
   const [mode, setMode] = useState<Mode>(() => {
     const defaultMode = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
     return readLocal(modeKey, defaultMode) === 'dark' ? 'dark' : 'light'
@@ -96,6 +100,19 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     sessionRevision.current += 1
     setChangedUser(nextUser)
   }
+
+  // Вход с друг акаунт (или изход) в друг раздел: показваме този, като който реално сме вътре
+  const shownUser = useRef(user)
+  shownUser.current = user
+  useEffect(() => api.onSessionChange(() => {
+    api.session().then((next) => {
+      const shown = shownUser.current
+      if (next?.id !== shown?.id || next?.role !== shown?.role) {
+        sessionRevision.current += 1
+        setChangedUser(next)
+      }
+    }, () => undefined)
+  }), [])
 
   function updatePreferences(changes: Preferences) {
     const revision = sessionRevision.current
