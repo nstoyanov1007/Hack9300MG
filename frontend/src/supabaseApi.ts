@@ -283,15 +283,22 @@ async function teacherSchedule(personId: number, from: string, to: string, signa
 // Извънкласни групи (subject.extracurricular = true) като клубове
 // ---------------------------------------------------------------------
 
+// Linked row from the images table (null when there is no image)
+type ImageRow = { url: string; alt_text: string | null } | null
+
+function imageFields(image: ImageRow) {
+  return { image: image?.url, imageAlt: image?.alt_text ?? '' }
+}
+
 interface ClubRow {
   group_id: number
-  subjects: { subject_id: number; subject_name: string; photo_url: string | null } | null
+  subjects: { subject_id: number; subject_name: string; images: ImageRow } | null
   persons: Name
   periods: { day_of_week: number; period_number: number; rooms: { name: string } | null }[]
 }
 
 const clubColumns =
-  'group_id, subjects!inner(subject_id, subject_name, extracurricular, photo_url), ' +
+  'group_id, subjects!inner(subject_id, subject_name, extracurricular, images(url, alt_text)), ' +
   'persons(first_name, last_name), periods(day_of_week, period_number, rooms(name))'
 
 function clubsQuery() {
@@ -474,14 +481,14 @@ export const supabaseApi = {
 
   async news(signal?: AbortSignal): Promise<News[]> {
     const news = await rows<{
-      news_id: number; title: string; content: string; photo_url: string | null; created_at: string
+      news_id: number; title: string; content: string; images: ImageRow; created_at: string
       news_interests: { interest_id: number }[]
-    }>(withSignal(db().from('news').select('news_id, title, content, photo_url, created_at, news_interests(interest_id)')
+    }>(withSignal(db().from('news').select('news_id, title, content, images(url, alt_text), created_at, news_interests(interest_id)')
       .order('created_at', { ascending: false }), signal))
     return news.map((entry) => ({
       id: String(entry.news_id), title: entry.title,
       summary: firstSentence(entry.content), description: entry.content,
-      image: entry.photo_url ?? undefined, imageAlt: '',
+      ...imageFields(entry.images),
       interestIds: entry.news_interests.map((tag) => String(tag.interest_id)),
       subjectIds: [], publishedAt: entry.created_at,
     }))
@@ -490,18 +497,18 @@ export const supabaseApi = {
   async activities(kind: ActivityKind, signal?: AbortSignal): Promise<Activity[]> {
     if (kind === 'event') {
       const events = await rows<{
-        event_id: number; title: string; start_time: string; photo_url: string | null
+        event_id: number; title: string; start_time: string; images: ImageRow
         rooms: { name: string } | null; persons: Name
         event_interests: { interest_id: number }[]; event_subjects: { subject_id: number }[]
       }>(withSignal(db().from('events')
-        .select('event_id, title, start_time, photo_url, rooms(name), persons(first_name, last_name), ' +
+        .select('event_id, title, start_time, images(url, alt_text), rooms(name), persons(first_name, last_name), ' +
           'event_interests(interest_id), event_subjects(subject_id)')
         .gte('start_time', schoolToday()).order('start_time'), signal))
       return events.map((entry): Activity => {
         const start = new Date(entry.start_time)
         return {
           id: `event-${entry.event_id}`, kind: 'event', title: entry.title, summary: '', description: '',
-          image: entry.photo_url ?? undefined, imageAlt: '',
+          ...imageFields(entry.images),
           date: sofiaDate.format(start), time: sofiaTime.format(start),
           location: entry.rooms?.name ?? '', contact: fullName(entry.persons),
           interestIds: entry.event_interests.map((tag) => String(tag.interest_id)),
@@ -517,7 +524,7 @@ export const supabaseApi = {
       return {
         id: `club-${club.group_id}`, kind: 'club', title: subject,
         summary: `Извънкласни занимания по ${subject.toLocaleLowerCase('bg-BG')}.`, description: '',
-        image: club.subjects?.photo_url ?? undefined, imageAlt: '',
+        ...imageFields(club.subjects?.images ?? null),
         recurrence: unique(periods.map((entry) => weekdayNames[entry.day_of_week])).join(', '),
         time: periods[0] ? bell(periods[0].period_number)[0] : '',
         location: periods[0]?.rooms?.name ?? '', contact: fullName(club.persons),
