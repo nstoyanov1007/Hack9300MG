@@ -8,7 +8,7 @@ import {
   addDays, bells, canManageAppearance, containsTerms, palettes, schoolToday, schoolZone, searchTerms, sortLessons, weekday,
   type Accent, type Activity, type ActivityKind, type ActivitySession, type ClubDraft, type Credentials, type EventDraft,
   type Lesson, type News, type Person, type PersonKind, type Photo, type Preferences, type Registration, type RequestStatus,
-  type Role, type RoleRequest, type Room, type School, type User,
+  type Role, type RoleRequest, type Room, type School, type SubjectColors, type User,
 } from './model'
 
 const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ?? ''
@@ -654,6 +654,26 @@ export const supabaseApi = {
         interestIds: [], subjectIds: club.subjects ? [String(club.subjects.subject_id)] : [],
       }
     })
+  },
+
+  // Цветовете на предметите, които ученикът си е избрал (RLS: само неговите)
+  async subjectColors(userId: string, signal?: AbortSignal): Promise<SubjectColors> {
+    const colors = await rows<{ subject_id: number; color_hex: string }>(withSignal(db().from('student_subject_colors')
+      .select('subject_id, color_hex').eq('student_id', Number(userId)), signal))
+    return Object.fromEntries(colors.map((entry) => [String(entry.subject_id), entry.color_hex.toUpperCase()]))
+  },
+
+  // color = null: връща цвета по подразбиране (трие реда)
+  async setSubjectColor(subjectId: string, color: string | null): Promise<void> {
+    const profile = await currentProfile()
+    if (profile?.role !== 'student') throw new Error('Само учениците избират цветове на предметите.')
+    const match = { student_id: Number(profile.id), subject_id: Number(subjectId) }
+    if (color === null) {
+      await rows(db().from('student_subject_colors').delete().match(match))
+      return
+    }
+    await rows(db().from('student_subject_colors')
+      .upsert({ ...match, color_hex: color }, { onConflict: 'student_id,subject_id' }))
   },
 
   async rooms(signal?: AbortSignal): Promise<Room[]> {

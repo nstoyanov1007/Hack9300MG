@@ -156,6 +156,14 @@ export interface Activity extends Entry {
   ownerId?: string
 }
 
+// Цветовете, които ученикът е избрал за предметите: subjectId -> '#RRGGBB'
+export type SubjectColors = Record<string, string>
+
+export const subjectColorPresets = [
+  '#FF513D', '#FF8A3D', '#FFC83D', '#78ED2F', '#2FBF71', '#1FB5A8',
+  '#3DB7FF', '#4979EA', '#7C5CFF', '#CC95FC', '#FF6FB5', '#8D6E63',
+]
+
 export interface Room {
   id: string
   label: string

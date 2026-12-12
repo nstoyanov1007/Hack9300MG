@@ -2,7 +2,7 @@ import {
   addDays, bells, canManageAppearance, canPublish, containsTerms, schoolToday, searchTerms, sortLessons, weekday, weekdayLabels,
   type Accent, type Activity, type ActivityKind, type ActivitySession, type ClubDraft, type Credentials, type EventDraft,
   type Lesson, type News, type Person, type PersonKind, type Photo, type Preferences, type Registration, type Role,
-  type RoleRequest, type Room, type School, type User,
+  type RoleRequest, type Room, type School, type SubjectColors, type User,
 } from './model'
 
 const classes = Array.from({ length: 12 }, (_, index) => index + 1).flatMap((grade) => [
@@ -419,6 +419,17 @@ export function demoDecideRoleRequest(id: string, approve: boolean): { emailSent
   })
   localStorage.setItem(key('accounts'), JSON.stringify(accounts))
   return { emailSent: false }
+}
+
+export function demoSubjectColors(userId: string): SubjectColors {
+  return readLocal<SubjectColors>(key(`subject-colors:${userId}`), {})
+}
+
+export function demoSetSubjectColor(subjectId: string, color: string | null): void {
+  const user = demoSession()
+  if (user?.role !== 'student') throw new Error('Само учениците избират цветове на предметите.')
+  const { [subjectId]: _old, ...rest } = demoSubjectColors(user.id)
+  localStorage.setItem(key(`subject-colors:${user.id}`), JSON.stringify(color ? { ...rest, [subjectId]: color } : rest))
 }
 
 export function demoLogout() {

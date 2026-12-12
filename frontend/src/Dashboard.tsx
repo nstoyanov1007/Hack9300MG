@@ -5,6 +5,7 @@ import { NewsFeed } from './Catalog'
 import { api } from './api'
 import { capitalize, formatDay, hasTeachingSchedule, newestFirst, sortLessons, type Content } from './model'
 import { usePortal, useResource } from './state'
+import { useSubjectColors } from './SubjectColors'
 import {
   ClassPicker, ContentDetails, DateTile, ErrorState, InterestChip, Loading,
   ScheduleTable, SectionTitle, StateMessage, TextLink,
@@ -29,6 +30,7 @@ export function Dashboard() {
     .sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`))[0]
   const firstName = user?.name.trim().split(/\s+/)[0]
   const guest = user?.role === 'guest'
+  const subjectColors = useSubjectColors()
 
   return <>
     <section className="hero" aria-labelledby="welcome-title">
@@ -58,7 +60,7 @@ export function Dashboard() {
         {classId || teaching ? <>
           {lessons.loading && <Loading label="Зареждане на програмата…" />}
           {lessons.error && <ErrorState message={lessons.error} retry={lessons.retry} />}
-          {lessons.value && <ScheduleTable lessons={todayLessons.slice(0, 4)} teacher={teaching} />}
+          {lessons.value && <ScheduleTable lessons={todayLessons.slice(0, 4)} teacher={teaching} colors={subjectColors.colors} />}
           {todayLessons.length > 4 && <div className="schedule-footer">
             <span>Показани 4 от {todayLessons.length} часа</span>
             <TextLink to="/programa">Виж всички</TextLink>

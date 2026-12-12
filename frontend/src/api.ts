@@ -1,11 +1,12 @@
 import {
   classLessons, demoActivities, demoCreateClub, demoCreateEvent, demoDecideRoleRequest, demoDeleteActivity,
   demoEnrolledActivities, demoLogin, demoLogout, demoNews, demoPeople, demoPersonLessons, demoPreferences, demoRegister,
-  demoRoleRequests, demoRooms, demoSchool, demoSession, demoTeachingSchedule, demoUpdateAccent,
+  demoRoleRequests, demoRooms, demoSchool, demoSession, demoSetSubjectColor, demoSubjectColors, demoTeachingSchedule,
+  demoUpdateAccent,
 } from './demo'
 import type {
   Accent, Activity, ActivityKind, ActivitySession, ClubDraft, Credentials, EventDraft, Lesson, News, Person,
-  PersonKind, Preferences, Registration, RoleRequest, Room, School, User,
+  PersonKind, Preferences, Registration, RoleRequest, Room, School, SubjectColors, User,
 } from './model'
 import { isSupabase, supabaseApi } from './supabaseApi'
 
@@ -119,6 +120,14 @@ const restApi = {
   },
   async activities(kind: ActivityKind, signal?: AbortSignal): Promise<Activity[]> {
     return isDemo ? demoActivities(kind) : request('/activities' + query({ kind }), { signal })
+  },
+  async subjectColors(userId: string, signal?: AbortSignal): Promise<SubjectColors> {
+    return isDemo ? demoSubjectColors(userId) : request('/me/subject-colors', { signal })
+  },
+  async setSubjectColor(subjectId: string, color: string | null): Promise<void> {
+    return isDemo ? demoSetSubjectColor(subjectId, color)
+      : request(`/me/subject-colors/${encodeURIComponent(subjectId)}`, { method: color ? 'PUT' : 'DELETE',
+        body: color ? JSON.stringify({ color }) : undefined })
   },
   async rooms(signal?: AbortSignal): Promise<Room[]> {
     return isDemo ? demoRooms() : request('/rooms', { signal })

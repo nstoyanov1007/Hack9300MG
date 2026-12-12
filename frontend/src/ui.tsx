@@ -3,11 +3,11 @@ import {
   Cpu, FlaskConical, GraduationCap, HeartHandshake, Languages, LoaderCircle, MailCheck, MapPin, Music2,
   Palette, Search, Tag, Trash2, Trophy, X, type LucideIcon,
 } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { api, errorText } from './api'
 import {
-  canManageAppearance, formatDay, formatNewsDate, type Activity, type Content, type Interest, type Lesson,
+  canManageAppearance, formatDay, formatNewsDate, type Activity, type Content, type Interest, type Lesson, type SubjectColors,
 } from './model'
 import { usePortal } from './state'
 
@@ -113,14 +113,17 @@ export function ClassPicker({ minimal = false }: { minimal?: boolean }) {
   </div>
 }
 
-export function ScheduleTable({ lessons, people = false, teacher = false, empty = 'Няма учебни часове за този ден.' }: {
-  lessons: Lesson[]; people?: boolean; teacher?: boolean; empty?: string
+// colors: цветовете на предметите, избрани от ученика (лента вляво от предмета)
+export function ScheduleTable({ lessons, people = false, teacher = false, colors, empty = 'Няма учебни часове за този ден.' }: {
+  lessons: Lesson[]; people?: boolean; teacher?: boolean; colors?: SubjectColors; empty?: string
 }) {
   if (!lessons.length) return <StateMessage title={empty} icon={CalendarDays} />
   return <div className="schedule-table-wrap">
     <table className="schedule-table">
       <thead><tr><th scope="col">Час</th><th scope="col">Предмет</th><th scope="col">Време</th><th scope="col">Стая</th></tr></thead>
-      <tbody>{lessons.map((lesson) => <tr key={lesson.id}>
+      <tbody>{lessons.map((lesson) => <tr key={lesson.id}
+        className={colors?.[lesson.subjectId] ? 'lesson-colored' : undefined}
+        style={colors?.[lesson.subjectId] ? { '--lesson-color': colors[lesson.subjectId] } as CSSProperties : undefined}>
         <td><span className="period">{lesson.period}</span></td>
         <td><strong>{lesson.subject}</strong>
           {lesson.detail && <small className="lesson-detail">{lesson.detail}</small>}
