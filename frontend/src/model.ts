@@ -8,7 +8,8 @@ export const palettes = {
 
 export type Accent = keyof typeof palettes
 export type Mode = 'light' | 'dark'
-export type Role = 'student' | 'teacher' | 'admin' | 'teacher_admin'
+// guest: профил без роля, напр. учител, чиято заявка още чака одобрение
+export type Role = 'student' | 'teacher' | 'admin' | 'teacher_admin' | 'guest'
 export type ActivityKind = 'event' | 'club'
 export type PersonKind = 'teacher' | 'student'
 
@@ -17,7 +18,31 @@ export const roleLabels: Record<Role, string> = {
   teacher: 'Учител',
   admin: 'Администратор',
   teacher_admin: 'Учител-администратор',
+  guest: 'Без роля',
 }
+
+// "Аз съм: Ученик / Учител / Админ-учител" във формата за регистрация
+export type AccountType = 'student' | 'teacher' | 'admin_teacher'
+
+export const accountTypeLabels: Record<AccountType, string> = {
+  student: 'Ученик',
+  teacher: 'Учител',
+  admin_teacher: 'Админ-учител',
+}
+
+export type RequestStatus = 'pending' | 'approved' | 'rejected'
+
+// Заявка на учител, която админът одобрява или отказва
+export interface RoleRequest {
+  id: string
+  name: string
+  email: string
+  classLabel?: string
+  createdAt: string
+}
+
+// Профил без роля вижда само началото, събитията, новините и личните страници.
+export const guestPaths = ['/', '/sabitia', '/novini', '/interesi', '/za-men']
 
 export function hasTeachingSchedule(role: Role | undefined): boolean {
   return role === 'teacher' || role === 'teacher_admin'
@@ -59,6 +84,8 @@ export interface User {
   role: Role
   classId: string | null
   interestIds: string[]
+  // Последната заявка за роля "учител" (само за профили без роля)
+  request?: RequestStatus
 }
 
 export type Preferences = Partial<Pick<User, 'classId' | 'interestIds'>>
@@ -128,7 +155,10 @@ export interface Credentials {
 
 export interface Registration extends Credentials {
   name: string
+  accountType: AccountType
+  // Ученик: своят клас. Учител: класът, на който е класен ръководител ('' = не е класен).
   classId: string
+  adminCode: string
 }
 
 export const schoolZone = 'Europe/Sofia'

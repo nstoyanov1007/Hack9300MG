@@ -1,4 +1,4 @@
-import { ArrowRight, ArrowUpRight, CalendarDays, Newspaper, Sparkles } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, CalendarDays, CircleX, Hourglass, Newspaper, Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { NewsFeed } from './Catalog'
@@ -28,6 +28,7 @@ export function Dashboard() {
   const nextEvent = (events.value ?? []).filter((entry) => entry.date && entry.date >= today)
     .sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`))[0]
   const firstName = user?.name.trim().split(/\s+/)[0]
+  const guest = user?.role === 'guest'
 
   return <>
     <section className="hero" aria-labelledby="welcome-title">
@@ -37,13 +38,22 @@ export function Dashboard() {
           {capitalize(formatDay(today, { weekday: 'long', day: 'numeric', month: 'long' }))}
         </p>
         <h1 id="welcome-title">Здравей{firstName ? `, ${firstName}` : ''}!</h1>
-        <p className="hero-description">Твоята програма, новини и дейности на едно място.</p>
-        <Link className="button button-primary hero-button" to="/programa">Моята програма <ArrowRight size={17} aria-hidden="true" /></Link>
+        <p className="hero-description">{guest ? 'Новините и събитията на училището на едно място.' : 'Твоята програма, новини и дейности на едно място.'}</p>
+        {guest
+          ? <Link className="button button-primary hero-button" to="/sabitia">Разгледай събитията <ArrowRight size={17} aria-hidden="true" /></Link>
+          : <Link className="button button-primary hero-button" to="/programa">Моята програма <ArrowRight size={17} aria-hidden="true" /></Link>}
       </div>
     </section>
 
     <div className="dashboard-grid">
-      <section className="panel dashboard-schedule" aria-labelledby="today-title">
+      {guest ? <section className="panel dashboard-schedule" aria-labelledby="request-title">
+        <SectionTitle title="Профил на учител" icon={Hourglass} id="request-title" />
+        {user?.request === 'rejected'
+          ? <StateMessage icon={CircleX} title="Заявката ти за учител е отказана."
+            description="Ако смяташ, че е грешка, свържи се с администратора на училището." />
+          : <StateMessage icon={Hourglass} title="Заявката ти чака одобрение."
+            description="Ще получиш имейл, когато администратор я одобри. Дотогава можеш да разглеждаш събития и новини." />}
+      </section> : <section className="panel dashboard-schedule" aria-labelledby="today-title">
         <SectionTitle title="Програма за днес" icon={CalendarDays} id="today-title" actions={!teaching && !classId && <ClassPicker minimal />} />
         {classId || teaching ? <>
           {lessons.loading && <Loading label="Зареждане на програмата…" />}
@@ -54,7 +64,7 @@ export function Dashboard() {
             <TextLink to="/programa">Виж всички</TextLink>
           </div>}
         </> : <StateMessage title="Избери своя клас" description="Дневната програма ще се покаже тук." icon={CalendarDays} />}
-      </section>
+      </section>}
 
       <div className="dashboard-side">
         <section className="panel dashboard-interests" aria-labelledby="my-interests-title">

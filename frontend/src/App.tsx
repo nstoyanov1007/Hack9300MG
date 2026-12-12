@@ -8,7 +8,7 @@ import { isDemo } from './api'
 import { Auth } from './Auth'
 import { Catalog, NewsPage } from './Catalog'
 import { Dashboard } from './Dashboard'
-import { canManageAppearance, initials } from './model'
+import { canManageAppearance, guestPaths, initials } from './model'
 import { People } from './People'
 import { Administration, Interests, LogoutButton, Profile } from './Preferences'
 import { Schedule } from './Schedule'
@@ -110,7 +110,7 @@ function PortalShell() {
       <nav className="sidebar-nav" aria-label="Основна навигация" onClick={() => setMenuOpen(false)}>
         <div className="nav-group">
           <p>Училище</p>
-          {schoolLinks.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === '/'}>
+          {schoolLinks.filter(({ to }) => user?.role !== 'guest' || guestPaths.includes(to)).map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === '/'}>
             <Icon size={19} aria-hidden="true" /><span>{label}</span>
           </NavLink>)}
         </div>
@@ -176,7 +176,11 @@ function PortalShell() {
 
 function RequireUser() {
   const { user } = usePortal()
-  return user ? <Outlet /> : <Navigate to="/vhod" replace />
+  const { pathname } = useLocation()
+  if (!user) return <Navigate to="/vhod" replace />
+  // Профил без роля (учител, който чака одобрение): само събития, новини и личните страници
+  if (user.role === 'guest' && !guestPaths.includes(pathname)) return <Navigate to="/" replace />
+  return <Outlet />
 }
 
 function MissingPage() {

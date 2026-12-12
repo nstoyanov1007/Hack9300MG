@@ -1,10 +1,11 @@
 import {
-  classLessons, demoActivities, demoEnrolledActivities, demoLogin, demoLogout, demoNews, demoPeople,
-  demoPersonLessons, demoPreferences, demoRegister, demoSchool, demoSession, demoTeachingSchedule, demoUpdateAccent,
+  classLessons, demoActivities, demoDecideRoleRequest, demoEnrolledActivities, demoLogin, demoLogout, demoNews, demoPeople,
+  demoPersonLessons, demoPreferences, demoRegister, demoRoleRequests, demoSchool, demoSession, demoTeachingSchedule,
+  demoUpdateAccent,
 } from './demo'
 import type {
   Accent, Activity, ActivityKind, ActivitySession, Credentials, Lesson, News, Person,
-  PersonKind, Preferences, Registration, School, User,
+  PersonKind, Preferences, Registration, RoleRequest, School, User,
 } from './model'
 import { isSupabase, supabaseApi } from './supabaseApi'
 
@@ -69,6 +70,13 @@ const restApi = {
   },
   async logout(): Promise<void> {
     return isDemo ? demoLogout() : request('/auth/logout', { method: 'POST' })
+  },
+  async roleRequests(signal?: AbortSignal): Promise<RoleRequest[]> {
+    return isDemo ? demoRoleRequests() : request('/admin/role-requests', { signal })
+  },
+  async decideRoleRequest(id: string, approve: boolean): Promise<{ emailSent: boolean }> {
+    return isDemo ? demoDecideRoleRequest(id, approve)
+      : request(`/admin/role-requests/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ approve }) })
   },
   async preferences(changes: Preferences): Promise<User> {
     return isDemo ? demoPreferences(changes) : request('/me/preferences', { method: 'PATCH', body: JSON.stringify(changes) })

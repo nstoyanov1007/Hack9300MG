@@ -7,7 +7,8 @@ import { createClient, type AuthError, type User as AuthUser } from '@supabase/s
 import {
   addDays, canManageAppearance, containsTerms, palettes, schoolToday, schoolZone, searchTerms, sortLessons, weekday,
   type Accent, type Activity, type ActivityKind, type ActivitySession, type Credentials, type Lesson, type News,
-  type Person, type PersonKind, type Preferences, type Registration, type Role, type School, type User,
+  type Person, type PersonKind, type Preferences, type Registration, type RequestStatus, type Role, type RoleRequest,
+  type School, type User,
 } from './model'
 
 const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ?? ''
@@ -69,7 +70,8 @@ function toRole(names: string[]): Role {
   if (admin && teacher) return 'teacher_admin'
   if (admin) return 'admin'
   if (teacher) return 'teacher'
-  return 'student'
+  if (names.includes('student')) return 'student'
+  return 'guest' // напр. учител, чиято заявка чака одобрение
 }
 
 function firstSentence(text: string): string {
@@ -134,13 +136,18 @@ async function loadProfile(authUser: AuthUser): Promise<User | null> {
   if (!row?.persons) return null
 
   const person = row.persons
+  const role = toRole(person.person_roles.map((entry) => entry.roles?.name ?? ''))
+  // Профил без роля: показваме докъде е заявката му за учител
+  const [request] = role === 'guest' ? await rows<{ status: RequestStatus }>(db().from('role_requests')
+    .select('status').eq('person_id', row.person_id).order('created_at', { ascending: false }).limit(1)) : []
   return {
     id: String(row.person_id),
     name: fullName(person),
     email: authUser.email ?? '',
-    role: toRole(person.person_roles.map((entry) => entry.roles?.name ?? '')),
+    role,
     classId: person.student_classes[0] ? String(person.student_classes[0].class_id) : null,
     interestIds: person.person_interests.map((entry) => String(entry.interest_id)),
+    request: request?.status,
   }
 }
 
@@ -385,17 +392,85 @@ export const supabaseApi = {
   },
 
   async register(fields: Registration): Promise<User> {
-    // Тригерът в базата създава persons, users, ролята student и класа.
+    const { accountType } = fields
+
+    // Админ-учител: първо проверяваме кода. Тази функция брои грешните опити
+    // (тригерът не може, защото при грешка базата отменя и записа на опита).
+    if (accountType === 'admin_teacher') {
+      const { data: check, error: checkError } = await db().rpc('check_registration_code', {
+        p_email: fields.email, p_code: fields.adminCode,
+      })
+      if (checkError) {
+        console.error(checkError)
+        throw new Error('Услугата е временно недостъпна. Опитай отново.')
+      }
+      const { valid, attempts_left: left } = check as { valid: boolean; attempts_left: number }
+      if (!valid) {
+        throw new Error(left <= 0
+          ? 'Регистрацията е отказана: 5 грешни опита с кода. Свържи се с администратора.'
+          : `Грешен код от администратора. ${left === 1 ? 'Остава 1 опит.' : `Остават ${left} опита.`}`)
+      }
+    }
+
+    // Тригерите в базата създават persons, users и според вида акаунт:
+    // ученик -> роля student и клас; учител -> заявка за одобрение; админ-учител -> ролите от кода.
     const { data, error } = await db().auth.signUp({
       email: fields.email,
       password: fields.password,
-      options: { data: { name: fields.name, class_id: fields.classId } },
+      options: {
+        data: {
+          name: fields.name,
+          account_type: accountType,
+          ...(accountType === 'student'
+            ? { class_id: fields.classId }
+            : { homeroom_class_id: fields.classId || null }),
+          ...(accountType === 'admin_teacher' ? { admin_code: fields.adminCode } : {}),
+        },
+      },
     })
-    if (error) throw authError(error)
+    if (error) {
+      // Тригерът отказа (напр. кодът току-що е използван от друг): Supabase връща обща грешка
+      if (accountType === 'admin_teacher' && (error.status ?? 0) >= 500) {
+        console.error(error)
+        throw new Error('Кодът от администратора не беше приет. Провери го или поискай нов.')
+      }
+      throw authError(error)
+    }
     if (!data.session || !data.user) {
-      throw new NoticeError('Профилът е създаден. Потвърди имейла си от писмото, което ти изпратихме, и после влез.')
+      throw new NoticeError(accountType === 'teacher'
+        ? 'Профилът е създаден. Потвърди имейла си от писмото, което ти изпратихме, и после влез. Ролята „учител“ ще получиш, когато администратор одобри заявката ти.'
+        : 'Профилът е създаден. Потвърди имейла си от писмото, което ти изпратихме, и после влез.')
     }
     return profileOrSignOut(data.user)
+  },
+
+  // Чакащите заявки на учители. RLS показва всички заявки само на админите.
+  async roleRequests(signal?: AbortSignal): Promise<RoleRequest[]> {
+    const requests = await rows<{
+      request_id: number; email: string; created_at: string
+      persons: Name; classes: { graduation_year: number; letter: string } | null
+    }>(withSignal(db().from('role_requests')
+      .select('request_id, email, created_at, persons!role_requests_person_id_fkey(first_name, last_name), classes(graduation_year, letter)')
+      .eq('status', 'pending').order('created_at'), signal))
+    return requests.map((entry) => ({
+      id: String(entry.request_id), name: fullName(entry.persons), email: entry.email,
+      classLabel: entry.classes ? classLabel(entry.classes) : undefined, createdAt: entry.created_at,
+    }))
+  },
+
+  // Одобрява или отказва. Правата се проверяват в базата (decide_role_request).
+  // Връща дали е изпратен имейл на учителя.
+  async decideRoleRequest(id: string, approve: boolean): Promise<{ emailSent: boolean }> {
+    const { error } = await db().rpc('decide_role_request', { p_request_id: Number(id), p_approve: approve })
+    if (error) {
+      console.error(error)
+      throw new Error(error.code === '42501' ? 'Нямаш права да одобряваш заявки.'
+        : error.message === 'Заявката вече е обработена.' ? error.message
+        : 'Услугата е временно недостъпна. Опитай отново.')
+    }
+    const { data, error: mailError } = await db().functions.invoke('notify-role-decision', { body: { requestId: Number(id) } })
+    if (mailError) console.error(mailError)
+    return { emailSent: Boolean((data as { sent?: boolean } | null)?.sent) }
   },
 
   async logout(): Promise<void> {

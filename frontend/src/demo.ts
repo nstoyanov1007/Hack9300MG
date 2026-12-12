@@ -1,7 +1,7 @@
 import {
   addDays, canManageAppearance, containsTerms, schoolToday, searchTerms, sortLessons, weekday,
   type Accent, type Activity, type ActivityKind, type ActivitySession, type Credentials, type Lesson, type News,
-  type Person, type PersonKind, type Preferences, type Registration, type Role, type School, type User,
+  type Person, type PersonKind, type Preferences, type Registration, type Role, type RoleRequest, type School, type User,
 } from './model'
 
 const classes = Array.from({ length: 12 }, (_, index) => index + 1).flatMap((grade) => [
@@ -51,7 +51,7 @@ const interests = [
   { id: 'community', label: 'Доброволчество', description: 'Каузи и инициативи в училищната общност.' },
 ]
 
-const demoProfiles: Record<Role, User> = {
+const demoProfiles: Record<Exclude<Role, 'guest'>, User> = {
   student: {
     id: 'alex', name: 'Алекс Михайлов', email: 'alex@example.com', role: 'student',
     classId: 'class-10-a', interestIds: ['tech', 'science', 'art'],
@@ -288,7 +288,7 @@ export function demoSession(): User | null {
   return { ...user, ...readLocal<Preferences>(key(`preferences:${id}`), {}) }
 }
 
-export function demoSignInAs(role: Role): User {
+export function demoSignInAs(role: Exclude<Role, 'guest'>): User {
   localStorage.setItem(key('session'), JSON.stringify(demoProfiles[role].id))
   return demoSession()!
 }
@@ -313,6 +313,9 @@ export async function demoLogin({ email, password }: Credentials): Promise<User>
 }
 
 export async function demoRegister(fields: Registration): Promise<User> {
+  if (fields.accountType === 'admin_teacher') {
+    throw new Error('Кодовете от администратора работят само с базата данни, не в демо режим.')
+  }
   const accounts = demoAccounts()
   if (Object.values(demoProfiles).some((entry) => entry.email === fields.email) ||
       accounts.some((entry) => entry.user.email === fields.email)) {
@@ -320,9 +323,12 @@ export async function demoRegister(fields: Registration): Promise<User> {
   }
   const salt = crypto.getRandomValues(new Uint8Array(16))
   const verifier = await passwordVerifier(fields.password, salt)
+  const teacher = fields.accountType === 'teacher'
+  // Учителят чака одобрение: без роля, а заявката е в самия профил
   const user: User = {
     id: crypto.randomUUID(), name: fields.name, email: fields.email,
-    classId: fields.classId, interestIds: [], role: 'student',
+    classId: teacher ? null : fields.classId, interestIds: [],
+    role: teacher ? 'guest' : 'student', request: teacher ? 'pending' : undefined,
   }
   const latestAccounts = demoAccounts()
   if (latestAccounts.some((entry) => entry.user.email === fields.email)) {
@@ -331,6 +337,21 @@ export async function demoRegister(fields: Registration): Promise<User> {
   localStorage.setItem(key('accounts'), JSON.stringify([...latestAccounts, { user, salt: Array.from(salt), verifier }]))
   localStorage.setItem(key('session'), JSON.stringify(user.id))
   return user
+}
+
+export function demoRoleRequests(): RoleRequest[] {
+  return demoAccounts().filter(({ user }) => user.role === 'guest' && user.request === 'pending')
+    .map(({ user }) => ({ id: user.id, name: user.name, email: user.email, createdAt: new Date().toISOString() }))
+}
+
+export function demoDecideRoleRequest(id: string, approve: boolean): { emailSent: boolean } {
+  if (!canManageAppearance(demoSession()?.role)) throw new Error('Нямаш права да одобряваш заявки.')
+  const accounts = demoAccounts().map((account) => account.user.id !== id ? account : {
+    ...account,
+    user: { ...account.user, role: approve ? 'teacher' as const : 'guest' as const, request: approve ? 'approved' as const : 'rejected' as const },
+  })
+  localStorage.setItem(key('accounts'), JSON.stringify(accounts))
+  return { emailSent: false }
 }
 
 export function demoLogout() {

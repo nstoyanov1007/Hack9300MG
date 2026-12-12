@@ -1371,6 +1371,20 @@ body:has(.portal-modal[open]) { overflow: hidden; }
 .password-field input { padding-right: 43px; }
 .password-field .icon-button { position: absolute; top: 3px; right: 3px; width: 37px; height: 37px; border: 0; color: var(--muted); }
 .auth-submit { justify-content: space-between; margin-top: 3px; }
+.auth-account-type { min-width: 0; margin: 0; padding: 0; border: 0; }
+.auth-account-type legend { margin-bottom: 6px; padding: 0; }
+.auth-account-type .segmented { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+.auth-check { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; cursor: pointer; }
+.auth-form .auth-check input { width: 17px; height: 17px; min-height: 0; margin: 0; padding: 0; flex-shrink: 0; accent-color: var(--accent-ink); }
+
+.requests-panel { margin-top: 16px; }
+.request-list { display: grid; margin: 0; padding: 0 16px 8px; list-style: none; }
+.request-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.request-text { display: grid; flex: 1 1 220px; gap: 2px; min-width: 0; }
+.request-text strong { font-size: 13px; font-weight: 850; }
+.request-text small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.request-actions { display: flex; gap: 6px; }
+.requests-confirmation { padding: 0 16px 14px; }
 .auth-switch { margin-top: 15px; color: var(--muted); font-size: 12px; }
 .auth-switch a { color: var(--accent-ink); font-weight: 850; text-decoration: underline; text-underline-offset: 3px; }
 .auth-demo { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }

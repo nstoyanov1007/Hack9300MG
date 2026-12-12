@@ -1,10 +1,12 @@
-import { BookOpen, Check, ChevronRight, LogOut, Moon, Palette, Sparkles, Sun, UserRound } from 'lucide-react'
+import { BookOpen, Check, ChevronRight, LogOut, Moon, Palette, Sparkles, Sun, UserCheck, UserRound, X } from 'lucide-react'
 import { useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { api, errorText, isDemo } from './api'
-import { canManageAppearance, initials, palettes, roleLabels, type Accent } from './model'
-import { usePortal } from './state'
-import { ClassPicker, ErrorState, InterestChip, InterestIcon, PageHeading, SectionTitle, TextLink, usefulTone } from './ui'
+import { canManageAppearance, formatNewsDate, initials, palettes, roleLabels, type Accent, type RoleRequest } from './model'
+import { usePortal, useResource } from './state'
+import {
+  ClassPicker, ErrorState, InterestChip, InterestIcon, Loading, PageHeading, SectionTitle, StateMessage, TextLink, usefulTone,
+} from './ui'
 
 function sameInterests(first: string[], second: string[]) {
   return first.length === second.length && first.every((id) => second.includes(id))
@@ -96,11 +98,14 @@ export function Profile() {
   const { user, school, mode, setMode } = usePortal()
   if (!user || !school) return null
   const interests = school.interests.filter((interest) => user.interestIds.includes(interest.id))
+  const roleText = user.role !== 'guest' ? roleLabels[user.role]
+    : user.request === 'rejected' ? 'Заявката за учител е отказана'
+    : user.request === 'pending' ? 'Учител · чака одобрение' : roleLabels.guest
   return <>
     <PageHeading title="За мен" description="Прегледай профила си и промени предпочитанията си." />
     <section className="panel profile-banner" aria-label="Моят профил">
       <span className="avatar profile-avatar" aria-hidden="true">{initials(user.name)}</span>
-      <div><h2>{user.name}</h2><p>{roleLabels[user.role]} · {school.name}</p></div>
+      <div><h2>{user.name}</h2><p>{roleText} · {school.name}</p></div>
     </section>
     <div className="profile-grid">
       <section className="panel" aria-labelledby="profile-details-title">
@@ -108,7 +113,7 @@ export function Profile() {
         <dl className="profile-details">
           <div><dt>Име</dt><dd>{user.name}</dd></div>
           <div><dt>Имейл</dt><dd>{user.email}</dd></div>
-          <div><dt>Роля</dt><dd>{roleLabels[user.role]}</dd></div>
+          <div><dt>Роля</dt><dd>{roleText}</dd></div>
           <div><dt>Учебна година</dt><dd>{school.year}</dd></div>
           {user.role === 'student' && <div><dt>Клас</dt><dd><ClassPicker minimal /></dd></div>}
         </dl>
@@ -166,7 +171,7 @@ export function Administration() {
   }
 
   return <>
-    <PageHeading title="Администрация" description="Избери основния цвят на училищния портал." />
+    <PageHeading title="Администрация" description="Основният цвят на портала и заявките на учителите." />
     <section className="panel theme-panel" aria-labelledby="theme-title">
       <SectionTitle icon={Palette} title="Цветова гама" id="theme-title" />
       <div className="theme-panel-body">
@@ -200,5 +205,57 @@ export function Administration() {
       </div>
       {error && <ErrorState message={error} />}
     </section>
+    <TeacherRequests />
   </>
+}
+
+// "Заявки от учители": одобряване и отказване. Кой има право, проверява базата.
+function TeacherRequests() {
+  const requests = useResource('role-requests', api.roleRequests)
+  const [decided, setDecided] = useState<string[]>([])
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const waiting = (requests.value ?? []).filter((entry) => !decided.includes(entry.id))
+
+  async function decide(entry: RoleRequest, approve: boolean) {
+    setBusy(entry.id)
+    setError('')
+    setConfirmation('')
+    try {
+      const { emailSent } = await api.decideRoleRequest(entry.id, approve)
+      setDecided((old) => [...old, entry.id])
+      setConfirmation(`${entry.name}: заявката е ${approve ? 'одобрена' : 'отказана'}.` +
+        (emailSent ? ' Изпратихме имейл.' : ' Имейлът не беше изпратен.'))
+    } catch (reason) {
+      setError(errorText(reason))
+    } finally {
+      setBusy('')
+    }
+  }
+
+  return <section className="panel requests-panel" aria-labelledby="requests-title">
+    <SectionTitle icon={UserCheck} title="Заявки от учители" id="requests-title" />
+    {requests.loading && <Loading label="Зареждане на заявките…" />}
+    {requests.error && <ErrorState message={requests.error} retry={requests.retry} />}
+    {requests.value && (waiting.length ? <ul className="request-list">
+      {waiting.map((entry) => <li key={entry.id}>
+        <span className="avatar" aria-hidden="true">{initials(entry.name)}</span>
+        <div className="request-text">
+          <strong>{entry.name}</strong>
+          <small>{entry.email}</small>
+          <small>{entry.classLabel ? `Класен ръководител на ${entry.classLabel}` : 'Не е класен ръководител'}
+            {' · '}{formatNewsDate(entry.createdAt)}</small>
+        </div>
+        <div className="request-actions">
+          <button className="button button-primary button-small" disabled={Boolean(busy)}
+            onClick={() => void decide(entry, true)}><Check size={16} aria-hidden="true" />Одобри</button>
+          <button className="button button-outline button-small" disabled={Boolean(busy)}
+            onClick={() => void decide(entry, false)}><X size={16} aria-hidden="true" />Откажи</button>
+        </div>
+      </li>)}
+    </ul> : <StateMessage icon={UserCheck} title="Няма чакащи заявки." />)}
+    {confirmation && <p className="success-text requests-confirmation" role="status"><Check size={16} aria-hidden="true" />{confirmation}</p>}
+    {error && <ErrorState message={error} />}
+  </section>
 }
