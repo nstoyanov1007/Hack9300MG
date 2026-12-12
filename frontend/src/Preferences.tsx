@@ -66,13 +66,11 @@ export function Interests() {
   </>
 }
 
-export function Profile() {
-  const { user, school, mode, setMode, setUser } = usePortal()
+export function LogoutButton({ className }: { className: string }) {
+  const { setUser } = usePortal()
   const navigate = useNavigate()
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
-  if (!user || !school) return null
-
   async function logout() {
     setError('')
     setPending(true)
@@ -86,6 +84,17 @@ export function Profile() {
     }
   }
 
+  return <>
+    <button type="button" className={className} disabled={pending} onClick={() => void logout()}>
+      <LogOut size={17} aria-hidden="true" />Изход
+    </button>
+    {error && <p role="alert">{error}</p>}
+  </>
+}
+
+export function Profile() {
+  const { user, school, mode, setMode } = usePortal()
+  if (!user || !school) return null
   const interests = school.interests.filter((interest) => user.interestIds.includes(interest.id))
   return <>
     <PageHeading title="За мен" description="Прегледай профила си и промени предпочитанията си." />
@@ -126,10 +135,9 @@ export function Profile() {
       </div>
     </div>
     <div className="profile-actions">
-      <button className="button button-outline" disabled={pending} onClick={() => void logout()}><LogOut size={17} />Изход</button>
+      <LogoutButton className="button button-outline" />
       {isDemo && <Link className="button button-outline" to="/vhod">Смени демо профила <ChevronRight size={17} /></Link>}
     </div>
-    {error && <ErrorState message={error} />}
   </>
 }
 
