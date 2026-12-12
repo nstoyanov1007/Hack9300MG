@@ -1,11 +1,14 @@
 import { ArrowRight, ArrowUpRight, CalendarDays, CircleX, Hourglass, Newspaper, Sparkles } from 'lucide-react'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { NewsFeed } from './Catalog'
 import { api } from './api'
 import { capitalize, formatDay, hasTeachingSchedule, newestFirst, sortLessons, type Content } from './model'
 import { usePortal, useResource } from './state'
 import { useSubjectColors } from './SubjectColors'
+
+// three.js е голям: зарежда се като отделен файл, след като таблото вече се вижда
+const SchoolObject = lazy(() => import('./SchoolObject'))
 import {
   ClassPicker, ContentDetails, DateTile, ErrorState, InterestChip, Loading,
   ScheduleTable, SectionTitle, StateMessage, TextLink,
@@ -34,7 +37,9 @@ export function Dashboard() {
 
   return <>
     <section className="hero" aria-labelledby="welcome-title">
-      <div className="hero-art" aria-hidden="true" />
+      <Suspense fallback={<div className="hero-art" aria-hidden="true" />}>
+        <SchoolObject fallback={<div className="hero-art" aria-hidden="true" />} />
+      </Suspense>
       <div className="hero-content">
         <p className="hero-date"><CalendarDays size={16} aria-hidden="true" />
           {capitalize(formatDay(today, { weekday: 'long', day: 'numeric', month: 'long' }))}

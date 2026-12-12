@@ -487,7 +487,29 @@ kbd {
   filter: hue-rotate(var(--hero-hue));
 }
 
-.hero-content { max-width: 590px; padding: 29px 34px 30px; }
+.hero-content { position: relative; z-index: 1; max-width: 590px; padding: 29px 34px 30px; pointer-events: none; }
+.hero-content a, .hero-content button { pointer-events: auto; }
+
+/* 3D предметът вдясно в банера (SchoolObject.tsx) */
+.hero-object { position: absolute; z-index: 0; inset: 0 0 0 auto; width: min(46%, 470px); }
+.hero-object::before {
+  content: '';
+  position: absolute;
+  inset: 12% 10% 18%;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 34%, transparent), transparent 68%);
+  pointer-events: none;
+}
+.hero-object-stage { position: absolute; inset: 0; cursor: grab; touch-action: none; }
+.hero-object-stage:active { cursor: grabbing; }
+.hero-object-stage:focus-visible { outline: 2px solid var(--accent); outline-offset: -6px; border-radius: 16px; }
+.hero-object-stage canvas { display: block; width: 100%; height: 100%; }
+.hero-object-caption { position: absolute; right: 14px; bottom: 12px; display: flex; align-items: center; gap: 8px; }
+.hero-object-caption > span { display: grid; justify-items: end; line-height: 1.25; text-align: right; }
+.hero-object-caption strong { font-size: 13px; font-weight: 850; }
+.hero-object-caption small { color: #cfe0d3; font-size: 11px; font-weight: 650; }
+.hero-object-shuffle { width: 34px; height: 34px; border-color: rgb(255 255 255 / 25%); background: rgb(255 255 255 / 10%); color: #fff; }
+.hero-object-shuffle:hover { background: rgb(255 255 255 / 20%); }
 
 .hero-date {
   display: flex;
@@ -1520,6 +1542,8 @@ body:has(.portal-modal[open]) { overflow: hidden; }
   .hero { min-height: 211px; border-radius: 15px; }
   .hero-content { padding: 21px 17px; }
   .hero-art { inset: 0 0 0 38%; opacity: .54; }
+  .hero-object { width: 50%; }
+  .hero-object-caption small { display: none; }
   .hero h1 { font-size: clamp(29px, 8.6vw, 39px); }
   .hero-description { max-width: 265px; font-size: 13px; }
   .hero-button { margin-top: 14px; }
