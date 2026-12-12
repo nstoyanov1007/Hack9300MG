@@ -105,8 +105,17 @@ function NewsRow({ entry, topic, featured, onOpen }: {
   </article>
 }
 
+export function NewsFeed({ entries, onOpen }: { entries: News[]; onOpen: (entry: News) => void }) {
+  const { school } = usePortal()
+  return <ol className="news-feed">
+    {entries.map((entry, index) => <li key={entry.id}><NewsRow entry={entry}
+      topic={school?.interests.find((topic) => topic.id === entry.interestIds[0])?.label}
+      featured={index === 0} onOpen={() => onOpen(entry)} /></li>)}
+  </ol>
+}
+
 export function NewsPage() {
-  const { school, user } = usePortal()
+  const { user } = usePortal()
   const [personal, setPersonal] = useState(false)
   const [detail, setDetail] = useState<Content>()
   const news = useResource('news', api.news)
@@ -124,11 +133,7 @@ export function NewsPage() {
     </div>
     {news.loading && <Loading label="Зареждане на новините…" />}
     {news.error && <ErrorState message={news.error} retry={news.retry} />}
-    {news.value && (sorted.length ? <ol className="news-feed">
-      {sorted.map((entry, index) => <li key={entry.id}><NewsRow entry={entry}
-        topic={school?.interests.find((topic) => topic.id === entry.interestIds[0])?.label}
-        featured={index === 0} onOpen={() => setDetail(entry)} /></li>)}
-    </ol> : <div className="panel">
+    {news.value && (sorted.length ? <NewsFeed entries={sorted} onOpen={setDetail} /> : <div className="panel">
       <StateMessage icon={Newspaper}
         title={personal && !interestIds.length ? 'Първо избери интересите си' : 'Няма новини за показване.'}
         action={personal && !interestIds.length ? <TextLink to="/interesi">Избери интереси</TextLink> : undefined} />

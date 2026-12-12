@@ -1,11 +1,12 @@
 import { ArrowRight, ArrowUpRight, CalendarDays, Newspaper, Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { NewsFeed } from './Catalog'
 import { api } from './api'
-import { capitalize, formatDay, hasTeachingSchedule, matchesInterests, newestFirst, sortLessons, type Content } from './model'
+import { capitalize, formatDay, hasTeachingSchedule, newestFirst, sortLessons, type Content } from './model'
 import { usePortal, useResource } from './state'
 import {
-  ClassPicker, ContentCard, ContentDetails, DateTile, ErrorState, InterestChip, Loading,
+  ClassPicker, ContentDetails, DateTile, ErrorState, InterestChip, Loading,
   ScheduleTable, SectionTitle, StateMessage, TextLink,
 } from './ui'
 
@@ -22,9 +23,7 @@ export function Dashboard() {
   const [detail, setDetail] = useState<Content>()
   const todayLessons = sortLessons(lessons.value ?? [])
   const myInterests = school?.interests.filter((interest) => user?.interestIds.includes(interest.id)) ?? []
-  const personalNews = newestFirst(news.value ?? [])
-    .filter((entry) => matchesInterests(entry, user?.interestIds ?? []))
-    .slice(0, 3)
+  const latestNews = newestFirst(news.value ?? []).slice(0, 3)
   const nextEvent = (events.value ?? []).filter((entry) => entry.date && entry.date >= today)
     .sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`))[0]
   const firstName = user?.name.trim().split(/\s+/)[0]
@@ -86,19 +85,14 @@ export function Dashboard() {
       </div>
     </div>
 
-    <section className="dashboard-news" aria-labelledby="personal-news-title">
-      <SectionTitle title="Новини за теб" icon={Newspaper} id="personal-news-title"
+    <section className="dashboard-news" aria-labelledby="latest-news-title">
+      <SectionTitle title="Последни новини" icon={Newspaper} id="latest-news-title"
         actions={<TextLink to="/novini">Всички новини</TextLink>} />
       {news.loading && <Loading label="Зареждане на новините…" />}
       {news.error && <ErrorState message={news.error} retry={news.retry} />}
-      {!news.loading && !news.error && (personalNews.length
-        ? <div className="entry-grid">{personalNews.map((entry) => <ContentCard key={entry.id} entry={entry} onOpen={() => setDetail(entry)} />)}</div>
-        : <div className="panel">
-          <StateMessage icon={Newspaper}
-            title={myInterests.length ? 'Няма новини по избраните интереси.' : 'Избери интересите си'}
-            description={myInterests.length ? undefined : 'Тук ще се показват последните новини по твоите теми.'}
-            action={<TextLink to={myInterests.length ? '/novini' : '/interesi'}>{myInterests.length ? 'Към новините' : 'Към интересите'}</TextLink>} />
-        </div>)}
+      {!news.loading && !news.error && (latestNews.length
+        ? <NewsFeed entries={latestNews} onOpen={setDetail} />
+        : <div className="panel"><StateMessage icon={Newspaper} title="Няма новини за показване." /></div>)}
     </section>
 
     {detail && <ContentDetails entry={detail} onClose={() => setDetail(undefined)} />}

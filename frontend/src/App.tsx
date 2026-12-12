@@ -10,7 +10,7 @@ import { Catalog, NewsPage } from './Catalog'
 import { Dashboard } from './Dashboard'
 import { canManageAppearance, initials } from './model'
 import { People } from './People'
-import { Administration, Interests, Profile } from './Preferences'
+import { Administration, Interests, LogoutButton, Profile } from './Preferences'
 import { Schedule } from './Schedule'
 import { usePortal } from './state'
 import { ErrorState, Loading, PageHeading } from './ui'
@@ -159,11 +159,12 @@ function PortalShell() {
               <span className="avatar" aria-hidden="true">{initials(user.name)}</span>
               <strong>{user.name}</strong><ChevronDown size={16} aria-hidden="true" />
             </summary>
-            <nav className="nav-group account-links" aria-label="Лични страници"
-              onClick={() => { if (account.current) account.current.open = false }}>
-              {profileLinks.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to}>
+            <nav className="nav-group account-links" aria-label="Лични страници">
+              {profileLinks.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to}
+                onClick={() => { if (account.current) account.current.open = false }}>
                 <Icon size={19} aria-hidden="true" /><span>{label}</span>
               </NavLink>)}
+              <LogoutButton className="account-logout" />
             </nav>
           </details>}
         </div>

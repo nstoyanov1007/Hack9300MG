@@ -269,7 +269,8 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
   text-transform: uppercase;
 }
 
-.nav-group > a {
+.account-logout { background: transparent; }
+.nav-group > a, .account-logout {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -284,7 +285,7 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
   transition: background-color .15s, color .15s;
 }
 
-.nav-group > a:hover { background: var(--tint); color: var(--text); }
+.nav-group > a:hover, .account-logout:hover { background: var(--tint); color: var(--text); }
 
 .nav-group > a.active {
   background: var(--tint-strong);
